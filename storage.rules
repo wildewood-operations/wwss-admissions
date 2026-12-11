@@ -1,0 +1,74 @@
+rules_version = '2';
+
+// Storage layout:
+//   families/{familyId}/applicants/{applicantId}/{category}/{fileName}   non-aid documents
+//   aid/{familyId}/{applicantId}/{fileName}                              financial aid documents
+//
+// Staff have NO direct read on aid files. They view them through the
+// openAidDocument Cloud Function, which checks the need-blind gate and
+// writes an accessLog entry for every view (spec section 10).
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function verified() {
+      return request.auth != null
+        && request.auth.token.get('email', null) != null
+        && request.auth.token.get('email_verified', false) == true;
+    }
+    function email() { return request.auth.token.email.lower(); }
+    function staffDoc() {
+      return firestore.get(/databases/(default)/documents/staff/$(email())).data;
+    }
+    function hasAnyRole(rs) {
+      return verified()
+        && firestore.exists(/databases/(default)/documents/staff/$(email()))
+        && staffDoc().get('active', false) == true
+        && (staffDoc().get('accessEndsAt', null) == null || request.time < staffDoc().accessEndsAt)
+        && staffDoc().roles.hasAny(rs);
+    }
+    function isGuardianOf(fid) {
+      return verified()
+        && email() in firestore.get(/databases/(default)/documents/families/$(fid)).data.guardianEmails;
+    }
+    function applicant(aid) {
+      return firestore.get(/databases/(default)/documents/applicants/$(aid)).data;
+    }
+    // Mirrors staffCanSeeApplicant in firestore.rules for interviewers and committees.
+    function committeeMaySee(aid) {
+      return (hasAnyRole(['reviewCommittee', 'headOfSchool']) && applicant(aid).get('fileComplete', false) == true)
+        || (hasAnyRole(['interviewer'])
+            && email() in applicant(aid).get('interview', {}).get('interviewerEmails', []));
+    }
+    function okFile(maxMb) {
+      return request.resource.size < maxMb * 1024 * 1024
+        && (request.resource.contentType.matches('application/pdf')
+            || request.resource.contentType.matches('image/(jpeg|png|heic|heif)')
+            || request.resource.contentType.matches('application/vnd.openxmlformats-officedocument.wordprocessingml.document'));
+    }
+
+    match /families/{fid}/applicants/{aid}/{category}/{fileName} {
+      // Reviewers and interviewers read through the app (metadata in Firestore
+      // gates which files they can list). Restricted categories are named here.
+      allow read: if (category == 'iep'
+                       && hasAnyRole(['admin', 'admissionsComms', 'headOfSchool', 'learningSupport']))
+        || (category != 'iep' && hasAnyRole(['admin', 'admissionsComms']))
+        || (category in ['application', 'transcript', 'recommendation'] && committeeMaySee(aid))
+        || (category != 'recommendation' && isGuardianOf(fid));
+      allow create: if resource == null && okFile(25)
+        && (hasAnyRole(['admin', 'admissionsComms'])
+            || (category in ['transcript', 'iep', 'other'] && isGuardianOf(fid)));
+      allow update, delete: if false;
+    }
+
+    match /aid/{fid}/{aid}/{fileName} {
+      allow read: if isGuardianOf(fid);
+      allow create: if resource == null && okFile(15) && isGuardianOf(fid);
+      allow update, delete: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,294 @@
+rules_version = '2';
+
+// Wildewood Secondary School admissions: Firestore security rules.
+//
+// Design notes (see README "Security model"):
+//  * Staff and board members are keyed by lowercase email in /staff/{email}, so an
+//    admin can grant access before the person ever signs in (email-link login).
+//  * Roles: admin, admissionsComms, interviewer, reviewCommittee, headOfSchool,
+//    aidCommittee, learningSupport. Never derived from an email domain.
+//  * Need-blind (spec 5.1): nothing about financial aid is stored on /applicants.
+//    Aid lives only in /aidFiles, /aidDocuments, /aidActivity, /aidSettings.
+//  * Families never read /applicants. They read the family-safe projection in
+//    /portal/{applicantId}, which Cloud Functions write.
+//  * Anyone opening aid data must have signed in with a second factor (MFA).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- identity ----------
+    function signedIn() { return request.auth != null; }
+    function verified() {
+      return signedIn()
+        && request.auth.token.get('email', null) != null
+        && request.auth.token.get('email_verified', false) == true;
+    }
+    function email() { return request.auth.token.email.lower(); }
+    function mfa() {
+      return request.auth.token.get('firebase', {}).get('sign_in_second_factor', null) != null;
+    }
+
+    function staffPath() { return /databases/$(database)/documents/staff/$(email()); }
+    function staffDoc() { return get(staffPath()).data; }
+    function isStaff() {
+      return verified() && exists(staffPath())
+        && staffDoc().get('active', false) == true
+        && (staffDoc().get('accessEndsAt', null) == null || request.time < staffDoc().accessEndsAt);
+    }
+    function hasRole(r) { return isStaff() && r in staffDoc().roles; }
+    function hasAnyRole(rs) { return isStaff() && staffDoc().roles.hasAny(rs); }
+    function isAdmin() { return hasRole('admin'); }
+    function isComms() { return hasAnyRole(['admin', 'admissionsComms']); }
+
+    // ---------- cycle state ----------
+    function cycle() { return get(/databases/$(database)/documents/settings/cycle).data; }
+    function locked() { return cycle().get('admissionLocked', false) == true; }
+
+    // ---------- families ----------
+    function familyPath(fid) { return /databases/$(database)/documents/families/$(fid); }
+    function isGuardianOf(fid) {
+      return verified() && exists(familyPath(fid))
+        && email() in get(familyPath(fid)).data.guardianEmails;
+    }
+    function applicantData(aid) { return get(/databases/$(database)/documents/applicants/$(aid)).data; }
+    function isGuardianOfApplicant(aid) { return isGuardianOf(applicantData(aid).familyId); }
+
+    // Which staff can see an applicant record (a = applicant data).
+    // Conflict-of-interest hiding is enforced on votes; the board hides
+    // conflicted files in the UI (see README).
+    function staffCanSeeApplicant(a) {
+      return isComms()
+        || (hasRole('interviewer') && email() in a.get('interview', {}).get('interviewerEmails', []))
+        || (hasAnyRole(['reviewCommittee', 'headOfSchool']) && a.get('fileComplete', false) == true)
+        || (hasRole('aidCommittee') && locked());
+    }
+
+    // ---------- need-blind aid gate (spec 5.1) ----------
+    function decisionFinal(aid) {
+      return get(/databases/$(database)/documents/admissionDecisions/$(aid)).data.get('final', null);
+    }
+    // Which locked admission decisions open a student's aid file to the aid committee.
+    function aidEligibleDecision(final) {
+      return final in ['admitted', 'admittedWithAid'];
+    }
+    function aidCommitteeMayOpen(aid) {
+      return hasRole('aidCommittee') && mfa() && locked() && aidEligibleDecision(decisionFinal(aid));
+    }
+    function aidStaffMayOpen(aid) {
+      return (isAdmin() && mfa()) || aidCommitteeMayOpen(aid);
+    }
+
+    // ================= collections =================
+
+    match /staff/{staffEmail} {
+      allow read: if (verified() && staffEmail == email()) || isAdmin();
+      allow create, delete: if isAdmin();
+      // Members can record their own guideline acknowledgment / last login.
+      allow update: if isAdmin()
+        || (isStaff() && staffEmail == email()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['guidelinesAcceptedAt', 'lastLoginAt']));
+    }
+
+    match /settings/{id} {
+      // Dates and toggles only; nothing about aid. Families need deadlines.
+      allow read: if verified();
+      allow create: if isAdmin();
+      allow update: if isAdmin()
+        // Unlocking admission decisions requires a written, logged reason.
+        && (id != 'cycle'
+            || !(resource.data.get('admissionLocked', false) == true
+                 && request.resource.data.get('admissionLocked', false) == false)
+            || (request.resource.data.get('unlockReason', '') is string
+                && request.resource.data.unlockReason.size() >= 10));
+      allow delete: if false;
+    }
+
+    match /families/{fid} {
+      allow read: if isComms() || (verified() && email() in resource.data.guardianEmails);
+      allow create, update: if isComms();
+      allow delete: if isAdmin();
+    }
+
+    match /applicants/{aid} {
+      allow read: if staffCanSeeApplicant(resource.data);
+      allow create, update: if isComms()
+        // Need-blind: aid data never lives on the applicant record.
+        && !request.resource.data.keys().hasAny(['aidApplicant', 'aidInterest', 'aid']);
+      allow delete: if isAdmin();
+    }
+
+    // Family-safe projection, written only by Cloud Functions (Admin SDK).
+    match /portal/{aid} {
+      allow read: if isComms() || isGuardianOf(resource.data.familyId);
+      allow write: if false;
+    }
+
+    match /documents/{docId} {
+      function famCats() { return ['transcript', 'iep', 'other']; }
+      function staffRead(d) {
+        return (d.category == 'iep'
+                  && hasAnyRole(['admin', 'admissionsComms', 'headOfSchool', 'learningSupport']))
+          || (d.category != 'iep' && isComms())
+          || (d.category in ['application', 'transcript', 'recommendation']
+                && staffCanSeeApplicant(applicantData(d.applicantId)));
+      }
+      allow read: if staffRead(resource.data)
+        || (resource.data.category != 'recommendation' && isGuardianOf(resource.data.familyId));
+      allow create: if isComms()
+        || (isGuardianOf(request.resource.data.familyId)
+            && applicantData(request.resource.data.applicantId).familyId == request.resource.data.familyId
+            && request.resource.data.category in famCats()
+            && request.resource.data.uploadedBy == email()
+            && request.resource.data.reviewStatus == 'received');
+      allow update: if isComms();
+      allow delete: if isAdmin();
+    }
+
+    // ---------- financial aid (restricted) ----------
+
+    match /aidFiles/{aid} {
+      allow read: if aidStaffMayOpen(aid) || isGuardianOf(resource.data.familyId);
+      // Families declare aid interest in the portal (never on the paper application).
+      allow create: if isGuardianOfApplicant(aid)
+        && request.resource.data.familyId == applicantData(aid).familyId
+        && request.resource.data.keys().hasOnly(['familyId', 'aidInterest', 'updatedAt'])
+        && request.resource.data.aidInterest is bool;
+      allow update: if
+        (isGuardianOf(resource.data.familyId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aidInterest', 'updatedAt'])
+          && request.resource.data.aidInterest is bool)
+        || (isAdmin() && mfa())
+        || (aidCommitteeMayOpen(aid)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['award', 'awardNotes', 'reviewedBy', 'updatedAt']));
+      allow delete: if false;
+    }
+
+    // Metadata only. File bytes are served to staff by the openAidDocument
+    // Cloud Function, which logs every view; staff have no direct Storage read.
+    match /aidDocuments/{docId} {
+      allow read: if aidStaffMayOpen(resource.data.applicantId) || isGuardianOf(resource.data.familyId);
+      allow create: if isGuardianOfApplicant(request.resource.data.applicantId)
+        && request.resource.data.familyId == applicantData(request.resource.data.applicantId).familyId
+        && request.resource.data.uploadedBy == email()
+        && request.resource.data.reviewStatus == 'received';
+      allow update: if isAdmin() && mfa();
+      allow delete: if false;
+    }
+
+    match /aidSettings/{id} {
+      allow read: if (isAdmin() && mfa()) || (hasRole('aidCommittee') && mfa() && locked());
+      allow write: if isAdmin() && mfa();
+    }
+
+    // ---------- committees ----------
+
+    match /votes/{voteId} {
+      function validVote() {
+        let a = applicantData(request.resource.data.applicantId);
+        return hasRole('reviewCommittee') && !locked()
+          && voteId == request.resource.data.applicantId + '_' + email()
+          && request.resource.data.memberEmail == email()
+          && request.resource.data.vote in ['admit', 'waitlist', 'notAdmit']
+          && a.get('fileComplete', false) == true
+          && !(email() in a.get('conflictEmails', []));
+      }
+      allow create: if validVote();
+      allow update: if validVote() && resource.data.memberEmail == email();
+      // Votes stay hidden from other members until you've submitted your own.
+      allow read: if isAdmin() || hasRole('headOfSchool')
+        || (hasRole('reviewCommittee')
+            && (resource.data.memberEmail == email()
+                || exists(/databases/$(database)/documents/votes/$(resource.data.applicantId + '_' + email()))));
+      allow delete: if false;
+    }
+
+    match /admissionDecisions/{aid} {
+      allow read: if hasAnyRole(['admin', 'reviewCommittee', 'headOfSchool'])
+        || (hasRole('aidCommittee') && locked());
+      // Admin records the committee's majority. Frozen once locked.
+      allow create, update: if isAdmin() && !locked();
+      // Tara's need-blind veto: before lock, inside the window, with a reason.
+      allow update: if hasRole('headOfSchool') && !locked()
+        && request.time < resource.data.vetoWindowEndsAt
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['vetoedBy', 'vetoReason', 'vetoedAt', 'final'])
+        && request.resource.data.vetoedBy == email()
+        && request.resource.data.vetoReason is string
+        && request.resource.data.vetoReason.size() >= 10
+        && request.resource.data.final in ['waitlisted', 'notAdmitted'];
+      allow delete: if false;
+    }
+
+    // ---------- notes & interviews ----------
+
+    match /notes/{noteId} {
+      allow read: if isComms()
+        || (resource.data.visibility == 'family' && isGuardianOf(resource.data.familyId));
+      allow create: if isComms() && request.resource.data.authorEmail == email()
+        && request.resource.data.visibility in ['internal', 'family'];
+      allow update, delete: if isAdmin() || (isComms() && resource.data.authorEmail == email());
+    }
+
+    match /interviewNotes/{id} {
+      allow read: if hasAnyRole(['admin', 'admissionsComms', 'headOfSchool'])
+        || (hasRole('interviewer') && resource.data.interviewerEmail == email())
+        || (hasRole('reviewCommittee') && applicantData(resource.data.applicantId).get('fileComplete', false) == true);
+      allow create, update: if hasRole('interviewer') && request.resource.data.interviewerEmail == email();
+      allow delete: if isAdmin();
+    }
+
+    match /reviews/{id} {
+      allow read: if hasAnyRole(['admin', 'reviewCommittee', 'headOfSchool']);
+      allow create, update: if hasRole('reviewCommittee') && request.resource.data.reviewerEmail == email();
+    }
+
+    // ---------- email ----------
+    // stream: 'admissions' | 'aid' | 'internal'. Aid email is hidden from Josh.
+
+    match /emailTemplates/{key} {
+      allow read: if isComms();
+      allow write: if isAdmin();
+    }
+    match /emailQueue/{id} {
+      allow read: if isAdmin() || (isComms() && resource.data.stream != 'aid');
+      // "Email family" button: comms queue a non-aid message.
+      allow create: if isComms() && request.resource.data.stream == 'admissions'
+        && request.resource.data.createdBy == email();
+      // Approving drafts: Josh for admissions mail, Shay (with MFA) for aid mail.
+      allow update: if (isComms() && resource.data.stream != 'aid'
+                         && request.resource.data.stream == resource.data.stream)
+        || (isAdmin() && mfa());
+      allow delete: if false;
+    }
+    match /emailLog/{id} {
+      allow read: if isAdmin() || (isComms() && resource.data.stream != 'aid');
+      allow write: if false;
+    }
+
+    // ---------- logs (append-only) ----------
+
+    match /activity/{id} {
+      allow read: if isComms();
+      allow create: if isStaff() && request.resource.data.actorEmail == email();
+      allow update, delete: if false;
+    }
+    match /aidActivity/{id} {
+      allow read: if isAdmin() && mfa();
+      allow write: if false;
+    }
+    match /accessLog/{id} {
+      allow read: if isAdmin() && mfa();
+      allow write: if false;
+    }
+
+    match /recommenders/{id} {
+      allow read, write: if isComms();
+    }
+
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}
