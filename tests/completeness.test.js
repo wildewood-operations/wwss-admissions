@@ -69,3 +69,10 @@ describe('Missing items', () => {
     assert.ok(computeMissingItems(round1(), { recsEnabled: true }).some((m) => m.key === 'round2.recs'));
   });
 });
+
+describe('Transcript waiting for the admin OK', () => {
+  const waiting = () => withSteps(withSteps(round1(), 'round2', { transcripts: { status: 'inProgress' } }), 'interview', { completed: done });
+  it('is not on the family\'s "still need" list', () =>
+    assert.ok(!computeMissingItems(waiting(), {}).some((m) => m.key === 'round2.transcripts')));
+  it('does not count toward File complete until OK\'d', () => assert.equal(computeFileComplete(waiting(), {}), false));
+});

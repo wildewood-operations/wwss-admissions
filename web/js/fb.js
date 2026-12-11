@@ -3,7 +3,7 @@
 import { initializeApp } from 'firebase/app';
 import {
   getAuth, connectAuthEmulator, onAuthStateChanged, sendSignInLinkToEmail,
-  isSignInWithEmailLink, signInWithEmailLink, signOut,
+  isSignInWithEmailLink, signInWithEmailLink, signOut, GoogleAuthProvider, signInWithPopup,
 } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
@@ -51,6 +51,13 @@ export async function emulatorLinkFor(email) {
   const { oobCodes = [] } = await res.json();
   const mine = oobCodes.filter((c) => c.email === email && c.requestType === 'EMAIL_SIGNIN');
   return mine.length ? mine[mine.length - 1].oobLink : null;
+}
+
+/** "Sign in with Google": any Google account; access still depends on the staff list / guardian emails. */
+export async function signInWithGoogle() {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return signInWithPopup(auth, provider);
 }
 
 export const watchAuth = (cb) => onAuthStateChanged(auth, cb);

@@ -14,7 +14,7 @@ export async function renderAttention(root) {
   const failed = (await getDocs(query(collection(db, 'emailQueue'), where('status', '==', 'failed'), where('stream', 'in', streams)))).size;
   const items = [
     ...(failed ? [{ kind: 'emailFailed', severity: 'high', label: `${failed} email(s) failed to send`, link: '#email' }] : []),
-    ...needsAttention([...state.applicants.values()], uploads, state.settings),
+    ...needsAttention([...state.applicants.values()], uploads, state.settings, new Date(), { transcriptChecker: state.has('admin') }),
   ];
   if (root.dataset.view !== 'attention') return; // user navigated away while loading
   root.innerHTML = `<div style="max-width:860px;margin:0 auto">

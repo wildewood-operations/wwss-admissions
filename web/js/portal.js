@@ -4,7 +4,7 @@ import {
   collection, query, where, onSnapshot, getDocs, addDoc, serverTimestamp,
 } from 'firebase/firestore';
 import { ref, uploadBytes } from 'firebase/storage';
-import { db, storage, sendLink, completeLinkSignIn, emulatorLinkFor, watchAuth, logOut } from './fb.js';
+import { db, storage, sendLink, completeLinkSignIn, emulatorLinkFor, signInWithGoogle, watchAuth, logOut } from './fb.js';
 import { $, $$, esc, toast, renderSignIn } from './dom.js';
 import { fmtDate, fmtDateTime } from './shared/dates.js';
 
@@ -26,7 +26,7 @@ watchAuth(async (user) => {
     renderSignIn(root, {
       title: 'Family portal',
       intro: 'Sign in with the email address you gave on your application. We\'ll email you a link; no password needed.',
-      sendLink, emulatorLinkFor,
+      sendLink, emulatorLinkFor, signInWithGoogle,
     });
     return;
   }
@@ -100,7 +100,7 @@ function render() {
       ${docs.length ? docs.map((d) => `<div class="need"><div>${esc(d.fileName ?? d.category)}
         <div class="due">${esc(d.category)} · ${esc(fmtDate(d.at))}</div></div>
         ${d.reviewStatus === 'needsChanges' && d.reviewNote ? `<div class="due" style="color:var(--danger)">${esc(d.reviewNote)}</div>` : ''}</div>
-        <span class="badge ${d.reviewStatus === 'needsChanges' ? 'bad' : 'ok'}">${d.reviewStatus === 'needsChanges' ? 'Needs attention' : 'Received'}</span></div>`).join('')
+        <span class="badge ${d.reviewStatus === 'needsChanges' ? 'bad' : 'ok'}">${d.reviewStatus === 'needsChanges' ? 'Needs attention' : d.reviewStatus === 'accepted' && d.category === 'transcript' ? 'Approved' : d.category === 'transcript' ? 'Received, being checked' : 'Received'}</span></div>`).join('')
         : '<p class="small muted">Nothing uploaded yet.</p>'}
       <label class="btn" style="margin-top:10px;display:inline-block">Upload something else<input type="file" class="hidden" data-upload="other" accept="application/pdf,image/*,.docx"></label></div>
 

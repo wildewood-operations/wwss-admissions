@@ -49,7 +49,9 @@ export function computeMissingItems(applicant, settings = {}) {
   if (!isDone(applicant, 'application', 'times')) {
     items.push({ key: 'application.times', label: 'Three preferred tour and interview times', upload: null, due: 'round2' });
   }
-  if (!isDone(applicant, 'round2', 'transcripts')) {
+  // A transcript waiting for the admin's OK ('inProgress') is not something the family owes.
+  const transcripts = applicant.phases?.round2?.steps?.transcripts?.status;
+  if (transcripts !== 'done' && transcripts !== 'inProgress') {
     items.push({ key: 'round2.transcripts', label: 'Transcripts / report cards', upload: 'transcript', due: 'round2' });
   }
   if (settings.recsEnabled && !isDone(applicant, 'round2', 'recs')) {

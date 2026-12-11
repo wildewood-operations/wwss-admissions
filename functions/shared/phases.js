@@ -34,7 +34,7 @@ export const PHASES = [
     key: 'round2', label: 'Round 2 Materials', short: 'R2',
     steps: [
       { key: 'requested', label: 'Requested' },
-      { key: 'transcripts', label: 'Transcripts received' },
+      { key: 'transcripts', label: 'Transcripts received and OK\'d' },
       { key: 'recs', label: 'Recommendations received', onlyIf: 'recsEnabled' },
       { key: 'iep', label: 'IEP / 504 shared (optional)', optional: true },
     ],

@@ -290,3 +290,25 @@ describe('Inquiries (interested families who have not applied)', () => {
   it('an inquiry needs a valid status', () =>
     assertFails(setDoc(doc(db(P.josh), 'inquiries/i2'), { ...inq, status: 'maybe' })));
 });
+
+describe('Transcript sign-off (admin only)', () => {
+  beforeEach(async () => { await env.clearFirestore(); await seed(env); });
+  const ok = { reviewStatus: 'accepted', reviewedBy: P.shay };
+
+  it('Shay can OK a transcript', () => assertSucceeds(updateDoc(doc(db(P.shay), 'documents/docA'), ok)));
+  it('Josh cannot OK a transcript', () => assertFails(updateDoc(doc(db(P.josh), 'documents/docA'), { ...ok, reviewedBy: P.josh })));
+  it('Josh can still send a transcript back', () =>
+    assertSucceeds(updateDoc(doc(db(P.josh), 'documents/docA'), { reviewStatus: 'needsChanges', reviewNote: 'Blurry, please re-send' })));
+  it('Josh cannot upload a transcript already marked OK', () =>
+    assertFails(setDoc(doc(db(P.josh), 'documents/t2'), { familyId: 'famA', applicantId: 'appA', category: 'transcript', reviewStatus: 'accepted' })));
+  it('Josh can mark other documents reviewed', async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'documents/oth'), { familyId: 'famA', applicantId: 'appA', category: 'other', reviewStatus: 'received' }));
+    await assertSucceeds(updateDoc(doc(db(P.josh), 'documents/oth'), { reviewStatus: 'accepted' }));
+  });
+  it('Josh cannot mark the transcripts step done on the board', () =>
+    assertFails(updateDoc(doc(db(P.josh), 'applicants/appA'), { 'phases.round2.steps.transcripts': { status: 'done' } })));
+  it('Shay can mark the transcripts step done (e.g. a paper transcript)', () =>
+    assertSucceeds(updateDoc(doc(db(P.shay), 'applicants/appA'), { 'phases.round2.steps.transcripts': { status: 'done' } })));
+  it('Josh can still edit other steps', () =>
+    assertSucceeds(updateDoc(doc(db(P.josh), 'applicants/appA'), { 'phases.round2.steps.iep': { status: 'done' } })));
+});

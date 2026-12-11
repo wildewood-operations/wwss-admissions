@@ -1,6 +1,6 @@
 // Staff tracker: sign-in, role loading, live data and the view router.
 import { doc, getDoc, collection, query, where, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db, sendLink, completeLinkSignIn, emulatorLinkFor, watchAuth, logOut } from './fb.js';
+import { auth, db, sendLink, completeLinkSignIn, emulatorLinkFor, signInWithGoogle, watchAuth, logOut } from './fb.js';
 import { $, $$, esc, initTheme, toggleTheme, renderSignIn, toast } from './dom.js';
 import { renderBoard } from './staff-board.js';
 import { renderIntake } from './staff-intake.js';
@@ -106,7 +106,7 @@ watchAuth((user) => {
   renderSignIn(root, {
     title: 'Wildewood admissions: staff sign-in',
     intro: 'Staff and committee members sign in with a one-time link sent to their email.',
-    sendLink, emulatorLinkFor,
+    sendLink, emulatorLinkFor, signInWithGoogle,
   });
   if (sessionStorage.getItem('wwssTimedOut')) {
     sessionStorage.removeItem('wwssTimedOut');

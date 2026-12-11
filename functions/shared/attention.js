@@ -8,9 +8,11 @@ import { isDone } from './phases.js';
  * @param {Array<{id:string}&object>} applicants  non-archived applicant docs with id
  * @param {Array<object>} pendingUploads           documents with reviewStatus 'received'
  * @param {object} settings                        settings/cycle
+ * @param {Date}   now
+ * @param {{transcriptChecker?: boolean}} opts      true for the admin: include transcripts waiting for an OK
  * @returns {Array<{applicantId?:string, kind:string, label:string, severity:'high'|'medium'|'low', sortKey:number}>}
  */
-export function needsAttention(applicants, pendingUploads, settings = {}, now = new Date()) {
+export function needsAttention(applicants, pendingUploads, settings = {}, now = new Date(), { transcriptChecker = false } = {}) {
   const items = [];
   const name = (a) => `${a.preferredName || a.firstName || ''} ${a.lastName || ''}`.trim();
   const appDays = daysUntil(settings.appDeadline, now);
@@ -53,6 +55,16 @@ export function needsAttention(applicants, pendingUploads, settings = {}, now = 
   for (const d of pendingUploads) {
     const a = byId[d.applicantId];
     if (!a) continue;
+    if (d.category === 'transcript') {
+      // Only the admin can OK a transcript, so only the admin sees these.
+      if (transcriptChecker) {
+        items.push({
+          applicantId: d.applicantId, kind: 'transcriptToCheck', severity: 'medium', sortKey: 65,
+          label: `${name(a)}: transcript waiting for your OK`,
+        });
+      }
+      continue;
+    }
     items.push({
       applicantId: d.applicantId, kind: 'uploadToReview', severity: 'low', sortKey: 70,
       label: `${name(a)}: new ${d.category} upload to review`,

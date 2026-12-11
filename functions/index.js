@@ -3,7 +3,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { setGlobalOptions } from 'firebase-functions/v2';
-import { onDocumentWritten, onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { onDocumentWritten, onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
@@ -161,8 +161,10 @@ export const onDocumentUploaded = onDocumentCreated('documents/{docId}', async (
   if (step) {
     const [phase, key] = step;
     if (applicant.phases?.[phase]?.steps?.[key]?.status !== 'done') {
+      // Transcripts wait for the admin's OK; other uploads count right away.
+      const status = d.category === 'transcript' && d.reviewStatus !== 'accepted' ? 'inProgress' : 'done';
       await appRef.update({
-        [`phases.${phase}.steps.${key}`]: { status: 'done', at: Timestamp.now(), by: d.uploadedBy },
+        [`phases.${phase}.steps.${key}`]: { status, at: Timestamp.now(), by: d.uploadedBy },
         updatedAt: FieldValue.serverTimestamp(),
       });
     }
@@ -179,6 +181,31 @@ export const onDocumentUploaded = onDocumentCreated('documents/{docId}', async (
         studentName: `${applicant.firstName} ${applicant.lastName}`,
       },
     });
+  }
+});
+
+/**
+ * Transcript sign-off. When the admin OKs a transcript, the step is done (it
+ * now counts toward File complete). When one is sent back, the step falls back
+ * to whatever the applicant's other transcripts support.
+ */
+export const onDocumentReviewed = onDocumentUpdated('documents/{docId}', async (event) => {
+  const before = event.data.before.data();
+  const d = event.data.after.data();
+  if (d.category !== 'transcript' || before.reviewStatus === d.reviewStatus) return;
+  const appRef = db.doc(`applicants/${d.applicantId}`);
+  const step = (status) => ({ 'phases.round2.steps.transcripts': { status, at: Timestamp.now(), by: d.reviewedBy || 'system' }, updatedAt: FieldValue.serverTimestamp() });
+
+  if (d.reviewStatus === 'accepted') {
+    await appRef.update(step('done'));
+    await logActivity(d.applicantId, 'transcriptApproved', { docId: event.params.docId }, d.reviewedBy);
+    return;
+  }
+  if (d.reviewStatus === 'needsChanges') {
+    const others = (await db.collection('documents').where('applicantId', '==', d.applicantId).where('category', '==', 'transcript').get())
+      .docs.filter((x) => x.id !== event.params.docId).map((x) => x.data().reviewStatus);
+    if (others.includes('accepted')) return;
+    await appRef.update(step(others.includes('received') ? 'inProgress' : 'notStarted'));
   }
 });
 
@@ -261,7 +288,8 @@ export const dailyDigest = onSchedule(
       .docs.map((d) => ({ id: d.id, ...d.data() }));
     const uploads = (await db.collection('documents').where('reviewStatus', '==', 'received').get())
       .docs.map((d) => d.data());
-    const baseItems = needsAttention(applicants, uploads, settings);
+    const commsItems = needsAttention(applicants, uploads, settings);
+    const adminItems = needsAttention(applicants, uploads, settings, new Date(), { transcriptChecker: true });
 
     // Emails that failed to send. Aid failures go only to the admin (spec 5.1).
     const failed = (await db.collection('emailQueue').where('status', '==', 'failed').get()).docs.map((d) => d.data());
@@ -273,7 +301,7 @@ export const dailyDigest = onSchedule(
       const st = s.data();
       if (!st.roles?.some((r) => ['admin', 'admissionsComms'].includes(r))) continue;
       const mine = st.roles.includes('admin') ? failed : failed.filter((m) => m.stream !== 'aid');
-      const items = [...failedLine(mine), ...baseItems];
+      const items = [...failedLine(mine), ...(st.roles.includes('admin') ? adminItems : commsItems)];
       if (!items.length) continue;
       await enqueue('dailyDigest', {
         id: `digest_${isoDay()}_${s.id}`, to: [s.id],

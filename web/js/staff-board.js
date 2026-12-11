@@ -193,7 +193,8 @@ export function logActivity(applicantId, type, detail = {}) {
 function stepsHtml(a, phase) {
   return activeSteps(phase, state.settings).map((s) => {
     const st = stepStatus(a, phase.key, s.key);
-    const ctl = canEdit() && !s.auto
+    // Only the admin can mark transcripts OK'd; everyone else sees the status.
+    const ctl = canEdit() && !s.auto && !(phase.key === 'round2' && s.key === 'transcripts' && !state.has('admin'))
       ? `<select data-step="${phase.key}.${s.key}">${['notStarted', 'inProgress', 'done', 'na'].map((v) =>
         `<option value="${v}" ${v === st ? 'selected' : ''}>${{ notStarted: 'Not started', inProgress: 'In progress', done: 'Done', na: 'N/A' }[v]}</option>`).join('')}</select>`
       : `<span class="small muted">${st}</span>`;
@@ -286,7 +287,9 @@ function detailHtml(a) {
       <section><h3>Documents</h3>${sub.docs.length ? `<ul class="small">${sub.docs.map((d) => `<li>
         <button class="btn link" data-open="${esc(d.storagePath ?? '')}">${esc(d.category)}: ${esc(d.fileName ?? 'file')}</button>
         <span class="muted">${esc(ts(d.at))} · ${esc(d.reviewStatus ?? '')}</span>
-        ${ed && d.reviewStatus === 'received' ? `<button class="btn link" data-review="${d.id}">mark reviewed</button>` : ''}
+        ${ed && d.reviewStatus === 'received' && d.category !== 'transcript' ? `<button class="btn link" data-review="${d.id}">mark reviewed</button>` : ''}
+        ${d.category === 'transcript' && d.reviewStatus === 'received' ? (state.has('admin') ? `<button class="btn small primary" data-ok="${d.id}">OK transcript</button>` : '<span class="badge warn">waiting for admin OK</span>') : ''}
+        ${d.category === 'transcript' && d.reviewStatus === 'accepted' ? '<span class="badge ok">OK\'d</span>' : ''}
         ${ed && d.reviewStatus !== 'needsChanges' && d.category !== 'application' ? `<button class="btn link" data-needs="${d.id}">needs changes</button>` : ''}
         ${d.reviewStatus === 'needsChanges' && d.reviewNote ? `<div class="small muted">Sent back: ${esc(d.reviewNote)}</div>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">None yet.</p>'}</section>
       ${ed ? `<section><h3>Notes</h3>
@@ -328,13 +331,7 @@ function wireDetail(a) {
     await updateDoc(doc(db, 'documents', d.id), {
       reviewStatus: 'needsChanges', reviewNote: note.trim(), reviewedBy: state.email, reviewedAt: serverTimestamp(),
     });
-    // A transcript that needs redoing goes back on the family's "What we still need" list.
-    if (d.category === 'transcript') {
-      await updateDoc(doc(db, 'applicants', a.id), {
-        'phases.round2.steps.transcripts': { status: 'notStarted', at: serverTimestamp(), by: state.email },
-        updatedAt: serverTimestamp(),
-      });
-    }
+    // The server puts the transcript back on the family's "What we still need" list.
     await addDoc(collection(db, 'notes'), {
       applicantId: a.id, familyId: a.familyId, visibility: 'family', authorEmail: state.email, at: serverTimestamp(),
       body: `About your ${label} "${d.fileName}": ${note.trim()}`,
@@ -349,6 +346,13 @@ function wireDetail(a) {
     });
     await logActivity(a.id, 'documentNeedsChanges', { category: d.category, docId: d.id });
     toast('Sent back to the family with your note');
+  });
+  $$('[data-ok]').forEach((b) => b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await updateDoc(doc(db, 'documents', b.dataset.ok), { reviewStatus: 'accepted', reviewNote: '', reviewedBy: state.email, reviewedAt: serverTimestamp() });
+      toast('Transcript OK\'d. It now counts toward File complete.');
+    } catch (e) { b.disabled = false; toast(`Not saved: ${e.message}`); }
   });
   $$('[data-review]').forEach((b) => b.onclick = async () => {
     await updateDoc(doc(db, 'documents', b.dataset.review), { reviewStatus: 'accepted', reviewedBy: state.email, reviewedAt: serverTimestamp() });

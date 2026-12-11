@@ -116,10 +116,19 @@ service cloud.firestore {
     }
 
     match /applicants/{aid} {
+      // Transcript quality check: only the admin marks transcripts OK'd (done).
+      // The server sets "received, waiting" and handles send-backs.
+      function transcriptStep(d) {
+        return d.get('phases', {}).get('round2', {}).get('steps', {}).get('transcripts', {}).get('status', 'notStarted');
+      }
       allow read: if staffCanSeeApplicant(resource.data);
-      allow create, update: if isComms()
+      allow create: if isComms()
         // Need-blind: aid data never lives on the applicant record.
-        && !request.resource.data.keys().hasAny(['aidApplicant', 'aidInterest', 'aid']);
+        && !request.resource.data.keys().hasAny(['aidApplicant', 'aidInterest', 'aid'])
+        && (isAdmin() || transcriptStep(request.resource.data) != 'done');
+      allow update: if isComms()
+        && !request.resource.data.keys().hasAny(['aidApplicant', 'aidInterest', 'aid'])
+        && (isAdmin() || transcriptStep(request.resource.data) == transcriptStep(resource.data));
       allow delete: if isAdmin();
     }
 
@@ -139,13 +148,18 @@ service cloud.firestore {
       }
       allow read: if staffRead(resource.data)
         || (resource.data.category != 'recommendation' && isGuardianOf(resource.data.familyId));
-      allow create: if isComms()
+      allow create: if (isComms()
+            && (isAdmin() || request.resource.data.category != 'transcript' || request.resource.data.reviewStatus != 'accepted'))
         || (isGuardianOf(request.resource.data.familyId)
             && applicantData(request.resource.data.applicantId).familyId == request.resource.data.familyId
             && request.resource.data.category in famCats()
             && request.resource.data.uploadedBy == email()
             && request.resource.data.reviewStatus == 'received');
-      allow update: if isComms();
+      // Only the admin OKs a transcript (quality check). Anyone in admissions can send one back.
+      allow update: if isComms()
+        && (isAdmin() || !(resource.data.category == 'transcript'
+              && request.resource.data.get('reviewStatus', '') == 'accepted'
+              && resource.data.get('reviewStatus', '') != 'accepted'));
       allow delete: if isAdmin();
     }
 

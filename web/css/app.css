@@ -150,3 +150,8 @@ body.portal main { max-width: 680px; padding: 14px; }
 .need .due { font-size: 12px; color: var(--muted); }
 .allset { color: var(--done); font-weight: 600; }
 .sibs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+
+/* Sign in with Google */
+.signin .or { text-align: center; margin: 12px 0 8px; }
+.btn.google { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; background: #fff; border: 1px solid #dadce0; color: #3c4043; font-weight: 600; }
+.btn.google:hover { background: #f8f9fa; }
