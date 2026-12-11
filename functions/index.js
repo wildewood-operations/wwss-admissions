@@ -374,7 +374,6 @@ async function prepareInquiryReminders(dateKey) {
       vars: {
         guardianName: q.guardianName || 'Families',
         studentFirst: q.studentFirst || 'your student',
-        openHouseLine: q.attendedOpenHouse ? ', and for joining us at our open house' : '',
         appDeadline: fmtDate(settings.appDeadline),
         applicationLink: settings.applicationUrl ? `[Download the application](${settings.applicationUrl})` : '',
       },

@@ -77,7 +77,7 @@ The Wildewood Admissions Team`,
     subject: 'Applications to Wildewood Secondary School are due {{appDeadline}}',
     body: `Dear {{guardianName}},
 
-Thank you for your interest in Wildewood Secondary School{{openHouseLine}}. This is a friendly reminder that applications for our founding class are due **{{appDeadline}}**.
+Thank you for your interest in Wildewood Secondary School. This is a friendly reminder that applications for our founding class are due **{{appDeadline}}**.
 
 - No application fee and no admissions testing
 - Email the completed application to ${BRAND.admissionsEmail}, or drop off a paper copy

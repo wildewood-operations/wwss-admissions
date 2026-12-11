@@ -27,7 +27,7 @@ describe('CSV import', () => {
     assert.equal(a.guardianName, 'Pat Lee');
     assert.equal(a.attendedOpenHouse, null);
   });
-  it('reads an RSVP export: parent names, notes and party size kept, attendance left unknown', () => {
+  it('reads an RSVP export: parent names and notes kept, party size ignored, attendance unknown', () => {
     const csv = '"First name","Last name","Email","Entering grade (Fall 2027)","RSVP party size","RSVP notes","Latest RSVP date"\n'
       + '"Robin","Fakename-Example","Robin.F@Example.com","10","2","She would be repeating 10th grade","2026-12-01"\n'
       + '"Lee","Sample","lee@example.com","9","","","2026-11-03"\n\n';
@@ -36,7 +36,7 @@ describe('CSV import', () => {
     assert.equal(a.email, 'robin.f@example.com');
     assert.equal(a.grade, 10);
     assert.equal(a.attendedOpenHouse, null);
-    assert.equal(a.notes, 'She would be repeating 10th grade · RSVP for 2');
+    assert.equal(a.notes, 'She would be repeating 10th grade');
     assert.equal(b.notes, '');
   });
 });

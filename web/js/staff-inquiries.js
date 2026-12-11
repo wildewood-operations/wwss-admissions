@@ -248,7 +248,6 @@ export function mapRows(rows) {
     grade: find(/grade/),
     attended: find(/attend|came|present|checked.?in/),
     notes: find(/note|comment|question/),
-    party: find(/party|guests|how many|number of/),
     studentFirst: find(/(student|child).*first|first.*(student|child)/),
     studentLast: find(/(student|child).*last|last.*(student|child)/),
     studentFull: find(/^(student|child)('?s)?( name)?$/),
@@ -269,7 +268,7 @@ export function mapRows(rows) {
       studentLast: get(r, col.studentLast) || (col.studentFull >= 0 ? studentFull.slice(1).join(' ') : ''),
       grade: grade ? Number(grade) : null,
       attendedOpenHouse: col.attended >= 0 ? yes(get(r, col.attended)) : null,
-      notes: [get(r, col.notes), get(r, col.party) ? `RSVP for ${get(r, col.party)}` : ''].filter(Boolean).join(' · '),
+      notes: get(r, col.notes),
     };
   });
 }
