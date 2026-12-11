@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>WWSS: side-by-side test view</title>
+  <style>
+    html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; background: #e9e6df; }
+    .bar { display: flex; gap: 16px; align-items: center; padding: 8px 14px; background: #163A5C; color: #fff; }
+    .bar b { font-weight: 600; }
+    .bar span { opacity: .8; }
+    .wrap { display: flex; gap: 12px; padding: 12px; height: calc(100% - 52px); box-sizing: border-box; }
+    .pane { display: flex; flex-direction: column; min-width: 0; }
+    .pane.staff { flex: 1; }
+    .pane.family { flex: 0 0 clamp(320px, 34%, 400px); }
+    .pane.staff { min-width: 420px; }
+    .pane h2 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #4a5560; }
+    iframe { flex: 1; border: 1px solid #c9c3b6; border-radius: 10px; background: #fff; width: 100%; }
+    .family iframe { border-radius: 26px; border-width: 8px; border-color: #1d2730; }
+  </style>
+</head>
+<body>
+  <div class="bar"><b>Side-by-side test view</b>
+    <span>Local testing only. Staff on the left, a family on the right. Each side signs in separately.</span></div>
+  <div class="wrap" id="wrap"></div>
+  <script>
+    // The two frames use different addresses for this same server (localhost vs
+    // 127.0.0.1). Browsers keep sign-ins separate per address, so you can be
+    // signed in as staff on the left and as a parent on the right at once.
+    const port = location.port || '5173';
+    const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+    document.getElementById('wrap').innerHTML = local
+      ? `<div class="pane staff"><h2>Staff tracker</h2><iframe src="http://localhost:${port}/" title="Staff tracker"></iframe></div>
+         <div class="pane family"><h2>Family portal (phone width)</h2><iframe src="http://127.0.0.1:${port}/portal.html" title="Family portal"></iframe></div>`
+      : '<p style="padding:20px">This page only works on a local test server.</p>';
+  </script>
+</body>
+</html>

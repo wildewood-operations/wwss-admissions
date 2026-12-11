@@ -121,12 +121,12 @@ export function bodyToText(body) {
   return String(body).replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1: $2');
 }
 
-export function wrapHtml(innerHtml, { replyTo } = {}) {
+export function wrapHtml(innerHtml, { replyTo, logoUrl } = {}) {
   return `<!doctype html><html><body style="margin:0;background:#f4f1ea;font-family:Georgia,'Times New Roman',serif;color:#1f2a33">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1ea;padding:24px 0"><tr><td align="center">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff">
-<tr><td style="background:${BRAND.navy};padding:24px 32px;color:#ffffff;font-size:20px;letter-spacing:.5px">
-  ${BRAND.school}
+<tr><td style="background:${BRAND.navy};padding:22px 32px;color:#ffffff;font-size:20px;letter-spacing:.5px">
+  ${logoUrl ? `<img src="${esc(logoUrl)}" alt="${BRAND.school}" width="260" style="display:block;width:260px;max-width:100%;height:auto;border:0">` : BRAND.school}
 </td></tr>
 <tr><td style="padding:32px;font-size:16px;line-height:1.55">${innerHtml}</td></tr>
 <tr><td style="background:${BRAND.navy};padding:20px 32px;color:#dbe4ec;font-size:13px;line-height:1.6">

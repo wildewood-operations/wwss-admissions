@@ -1,7 +1,7 @@
 // The board: one row per applicant with phase dots, badges, filters and an
 // expandable detail panel (modeled on the College Launch Dashboard).
 import {
-  doc, updateDoc, addDoc, collection, query, where, onSnapshot, orderBy, serverTimestamp, deleteField,
+  doc, updateDoc, addDoc, collection, query, where, onSnapshot, orderBy, serverTimestamp, deleteField, Timestamp,
 } from 'firebase/firestore';
 import { ref, getDownloadURL } from 'firebase/storage';
 import { db, storage } from './fb.js';
@@ -263,9 +263,14 @@ function detailHtml(a) {
       <section><h3>Still needed from the family</h3>${missing.length ? `<ul class="small">${missing.map((m) => `<li>${esc(m.label)}</li>`).join('')}</ul>` : '<p class="small">Nothing. Round 2 due ' + esc(fmtDate(a.round2?.dueDate)) + '.</p>'}
         <p class="small muted">Round 2 due ${esc(fmtDate(a.round2?.extensionUntil || a.round2?.dueDate))}${a.round2?.extensionUntil ? ' (extended)' : ''}</p>
         ${ed ? `<label class="small">Extend to <input type="date" id="d-ext" value="${esc(a.round2?.extensionUntil ?? '')}" style="width:auto"></label>` : ''}</section>
-      <section><h3>Interview</h3>
+      <section><h3>Tour and interview</h3>
         <p class="small">${a.interview?.confirmedAt ? `Confirmed: <b>${esc(fmtDateTime(a.interview.confirmedAt))}</b>` : 'Not confirmed yet.'}</p>
-        <p class="small muted">Family's preferred times: ${prefs.length ? prefs.map((t) => esc(fmtDateTime(t))).join(' · ') : 'none given'}</p></section>
+        ${state.has('admin') ? `
+          <div class="small">${prefs.length ? prefs.map((t, i) => `<button class="btn small" data-confirm-pref="${i}" style="margin:2px 4px 2px 0">Confirm ${esc(fmtDateTime(t))}</button>`).join('') : '<span class="muted">The family gave no preferred times.</span>'}</div>
+          <div class="small" style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            Other time: <input type="datetime-local" id="d-int-other" style="width:auto"><button class="btn small" id="d-int-confirm-other">Confirm</button>
+            ${a.interview?.confirmedAt ? '<button class="btn link small" id="d-int-clear">Clear confirmed time</button>' : ''}</div>`
+        : `<p class="small muted">Family's preferred times: ${prefs.length ? prefs.map((t) => esc(fmtDateTime(t))).join(' · ') : 'none given'}</p>`}</section>
       ${ed ? `<section><h3>Next action</h3>
         <div class="row"><input type="text" id="d-next" value="${esc(a.nextAction ?? '')}" placeholder="e.g. Call about missing transcript">
         <input type="date" id="d-nextdue" value="${esc(a.nextActionDue ?? '')}" style="flex:0 0 160px"></div>
@@ -303,6 +308,33 @@ function wireDetail(a) {
   $$('[data-review]').forEach((b) => b.onclick = async () => {
     await updateDoc(doc(db, 'documents', b.dataset.review), { reviewStatus: 'accepted', reviewedBy: state.email, reviewedAt: serverTimestamp() });
     await logActivity(a.id, 'documentReviewed', { docId: b.dataset.review });
+  });
+  const confirmInterview = async (when) => {
+    if (!confirm(`Confirm the tour and interview for ${nameOf(a)} on ${fmtDateTime(when)}? The family sees it in their portal right away.`)) return;
+    await updateDoc(doc(db, 'applicants', a.id), {
+      'interview.confirmedAt': Timestamp.fromDate(when), 'interview.status': 'confirmed',
+      'interview.confirmedBy': state.email,
+      'phases.interview.steps.confirmed': { status: 'done', at: serverTimestamp(), by: state.email },
+      updatedAt: serverTimestamp(),
+    });
+    await logActivity(a.id, 'interviewConfirmed', { at: when.toISOString() });
+    toast('Interview confirmed');
+  };
+  $$('[data-confirm-pref]').forEach((b) => b.onclick = () =>
+    confirmInterview(a.interview.preferredTimes[Number(b.dataset.confirmPref)].toDate()));
+  $('#d-int-confirm-other')?.addEventListener('click', () => {
+    const v = $('#d-int-other').value;
+    if (!v) { toast('Pick a date and time first'); return; }
+    confirmInterview(new Date(v));
+  });
+  $('#d-int-clear')?.addEventListener('click', async () => {
+    if (!confirm('Clear the confirmed time? The family will see "We\'re confirming one of the times you gave us" again.')) return;
+    await updateDoc(doc(db, 'applicants', a.id), {
+      'interview.confirmedAt': null, 'interview.status': 'pending',
+      'phases.interview.steps.confirmed': { status: 'notStarted', at: serverTimestamp(), by: state.email },
+      updatedAt: serverTimestamp(),
+    });
+    await logActivity(a.id, 'interviewCleared');
   });
   $('#d-ext')?.addEventListener('change', async (e) => {
     await updateDoc(doc(db, 'applicants', a.id), { 'round2.extensionUntil': e.target.value || deleteField() });

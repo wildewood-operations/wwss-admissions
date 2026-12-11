@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The browser uses the same business logic as Cloud Functions.
-      - run: mkdir -p web/js/shared && cp functions/shared/*.js web/js/shared/
+      - run: mkdir -p web/js/shared && cp functions/shared/*.js web/js/shared/ && rm -f web/dev.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: web }

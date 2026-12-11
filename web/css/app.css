@@ -54,7 +54,10 @@ label.field > span { display: block; font-size: 13px; color: var(--muted); margi
 /* ---------- header ---------- */
 .topbar { position: sticky; top: 0; z-index: 20; background: var(--navy); color: #fff; }
 .topbar .inner { display: flex; align-items: center; gap: 16px; padding: 10px 20px; flex-wrap: wrap; }
-.topbar .brand { font-family: var(--serif); font-size: 18px; white-space: nowrap; }
+.topbar .brand { font-family: var(--serif); font-size: 16px; white-space: nowrap; display: flex; align-items: center; gap: 10px; color: #dbe4ec; text-decoration: none; }
+.topbar .brand img { height: 34px; width: auto; display: block; }
+body.portal .topbar .brand img { height: 40px; }
+.signin .logo { display: block; width: 220px; max-width: 70%; margin: 0 auto 18px; }
 .topbar nav { display: flex; gap: 4px; flex-wrap: wrap; }
 .topbar nav a { color: #dbe4ec; text-decoration: none; padding: 6px 10px; border-radius: 6px; }
 .topbar nav a.active, .topbar nav a:hover { background: rgba(255,255,255,.14); color: #fff; }

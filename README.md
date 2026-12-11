@@ -40,6 +40,7 @@ npm run dev
 
 - Staff: http://localhost:5173. Sign in as `shay@example.org` (admin) or `josh@example.org`. In local mode the sign-in page shows the email link directly.
 - Families: http://localhost:5173/portal.html. Sign in as `morgan.rivera@example.com`, or as any guardian email you enter in **New application**.
+- **Side by side:** http://localhost:5173/dev.html shows the staff tracker and a phone-sized family portal together. Each side signs in separately, so you can be Shay on the left and a parent on the right and watch changes appear live. Local only; it is not deployed.
 - Emulator dashboard: http://localhost:4000
 
 ## Tests

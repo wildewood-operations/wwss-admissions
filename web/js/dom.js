@@ -30,6 +30,7 @@ export function toggleTheme() {
 export function renderSignIn(root, { title, intro, sendLink, emulatorLinkFor }) {
   root.innerHTML = `
     <div class="panel signin">
+      <img class="logo" src="img/logo-stacked.png" alt="Wildewood Secondary School">
       <h2>${esc(title)}</h2>
       <p class="muted">${esc(intro)}</p>
       <form id="signin-form">

@@ -39,6 +39,11 @@ async function getSettings() {
   };
 }
 
+// The white logo, served from the same site as the portal (GitHub Pages in production).
+function logoUrl(settings) {
+  try { return new URL('img/logo-horizontal-white.png', settings.portalUrl).href; } catch { return null; }
+}
+
 function logActivity(applicantId, type, detail = {}, actorEmail = 'system') {
   return db.collection('activity').add({ applicantId, type, detail, actorEmail, at: FieldValue.serverTimestamp() });
 }
@@ -207,7 +212,7 @@ async function sendQueued(ref) {
     const message = {
       to: msg.to,
       from: isAid ? `Wildewood Financial Aid <${BRAND.aidEmail}>` : `Wildewood Admissions <${BRAND.admissionsEmail}>`,
-      replyTo, subject, text: bodyToText(body), html: wrapHtml(bodyToHtml(body), { replyTo }),
+      replyTo, subject, text: bodyToText(body), html: wrapHtml(bodyToHtml(body), { replyTo, logoUrl: logoUrl(settings) }),
     };
     const result = await deliver(message, {
       enabled: settings.emailSendingEnabled === true && !IS_EMULATOR,
