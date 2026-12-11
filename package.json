@@ -8,7 +8,9 @@
     "emulators": "node scripts/emulators.js",
     "seed": "node seed/seed.js",
     "test": "node scripts/test.js",
-    "test:unit": "node --test tests/completeness.test.js"
+    "test:unit": "node --test tests/completeness.test.js",
+    "deploy:rules": "firebase deploy --project prod --only firestore:rules,firestore:indexes",
+    "deploy:all": "firebase deploy --project prod --only firestore,storage,functions"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",

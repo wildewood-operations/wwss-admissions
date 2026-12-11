@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "demo-wwss"
+    "default": "demo-wwss",
+    "prod": "wwss-admissions"
   }
 }

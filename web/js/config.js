@@ -1,12 +1,13 @@
 // Firebase web config. These values are public by design (security is enforced by
-// the rules), so they are safe to commit. Fill in the production values from the
-// Firebase console (Project settings > Your apps) once the school's project exists.
+// the rules), so they are safe to commit. Production project: wwss-admissions
+// (created Dec 11, 2026; Firebase console > Project settings > Your apps).
 export const PROD_CONFIG = {
-  apiKey: 'REPLACE_ME',
-  authDomain: 'REPLACE_ME.firebaseapp.com',
-  projectId: 'REPLACE_ME',
-  storageBucket: 'REPLACE_ME.firebasestorage.app',
-  appId: 'REPLACE_ME',
+  apiKey: 'AIzaSyATnpHwpCfbphv6E5xKlSfNvEDgR9hLt_E',
+  authDomain: 'wwss-admissions.firebaseapp.com',
+  projectId: 'wwss-admissions',
+  storageBucket: 'wwss-admissions.firebasestorage.app',
+  messagingSenderId: '109621984029',
+  appId: '1:109621984029:web:7858a4ac0ca9731510fff4',
 };
 
 // Local development talks to the Firebase emulators with a demo project:
