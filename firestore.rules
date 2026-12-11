@@ -68,6 +68,10 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/admissionDecisions/$(aid)).data.get('final', null);
     }
     // Which locked admission decisions open a student's aid file to the aid committee.
+    // `final` is one of: 'admitted', 'admittedWithAid', 'waitlisted', 'notAdmitted', 'withdrawn'.
+    // Decided Dec 11, 2026 (Q6): admitted students only. A waitlisted family's aid file
+    // opens only if they are later admitted (their final decision changes to admitted).
+    // Must match AID_ELIGIBLE in functions/index.js.
     function aidEligibleDecision(final) {
       return final in ['admitted', 'admittedWithAid'];
     }

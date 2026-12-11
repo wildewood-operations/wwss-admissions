@@ -129,6 +129,11 @@ describe('Need-blind: aid order of operations (spec 5.1)', () => {
       assertSucceeds(getDoc(doc(db(P.mark, { mfa: true }), 'aidFiles/appA'))));
     it('aid committee never opens a NOT-ADMITTED student\'s aid file', () =>
       assertFails(getDoc(doc(db(P.mark, { mfa: true }), 'aidFiles/appC'))));
+    it("aid committee does not open a WAITLISTED student's aid file (Q6: admitted only)", async () => {
+      await env.withSecurityRulesDisabled((ctx) =>
+        updateDoc(doc(ctx.firestore(), 'admissionDecisions/appC'), { final: 'waitlisted' }));
+      await assertFails(getDoc(doc(db(P.mark, { mfa: true }), 'aidFiles/appC')));
+    });
     it('aid committee still needs 2-step', () =>
       assertFails(getDoc(doc(db(P.mark), 'aidFiles/appA'))));
     it('aid committee can enter an award', () =>
