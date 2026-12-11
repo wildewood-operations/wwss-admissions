@@ -1,0 +1,99 @@
+// Staff tracker: sign-in, role loading, live data and the view router.
+import { doc, getDoc, collection, query, where, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { auth, db, sendLink, completeLinkSignIn, emulatorLinkFor, watchAuth, logOut } from './fb.js';
+import { $, $$, esc, initTheme, toggleTheme, renderSignIn, toast } from './dom.js';
+import { renderBoard } from './staff-board.js';
+import { renderIntake } from './staff-intake.js';
+import { renderAttention } from './staff-attention.js';
+import { renderEmail } from './staff-email.js';
+import { renderAdmin } from './staff-admin.js';
+
+initTheme();
+
+/** Shared, live state for every view. */
+export const state = {
+  user: null, email: null, me: null, roles: [],
+  settings: {}, applicants: new Map(), staff: [], expanded: null,
+  listeners: [],
+  has(...roles) { return roles.some((r) => this.roles.includes(r)); },
+};
+
+const root = $('#app');
+const VIEWS = { board: renderBoard, new: renderIntake, attention: renderAttention, email: renderEmail, admin: renderAdmin };
+
+function route() {
+  if (!state.me) return;
+  let view = (location.hash || '#board').slice(1).split('/')[0];
+  const link = $(`#nav a[data-view="${view}"]`);
+  const allowed = link && (!link.dataset.roles || state.has(...link.dataset.roles.split(',')));
+  if (!allowed) view = 'board';
+  $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === view));
+  (VIEWS[view] || renderBoard)(root);
+}
+window.addEventListener('hashchange', route);
+export const rerender = () => route();
+
+function subscribe() {
+  state.listeners.forEach((u) => u());
+  state.listeners = [];
+  const on = (q, cb) => state.listeners.push(onSnapshot(q, cb, (err) => console.warn('listener', err.code, err.message)));
+
+  on(doc(db, 'settings/cycle'), (s) => { state.settings = s.data() ?? {}; route(); });
+  on(collection(db, 'staff'), (s) => { state.staff = s.docs.map((d) => ({ id: d.id, ...d.data() })); });
+
+  // Each role sees only what the rules allow, so each role runs its own query.
+  const sources = [];
+  if (state.has('admin', 'admissionsComms')) sources.push(collection(db, 'applicants'));
+  else {
+    if (state.has('reviewCommittee', 'headOfSchool')) sources.push(query(collection(db, 'applicants'), where('fileComplete', '==', true)));
+    if (state.has('interviewer')) sources.push(query(collection(db, 'applicants'), where('interview.interviewerEmails', 'array-contains', state.email)));
+  }
+  const bySource = sources.map(() => new Map());
+  sources.forEach((q, i) => on(q, (snap) => {
+    bySource[i] = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
+    state.applicants = new Map(bySource.flatMap((m) => [...m]));
+    route();
+  }));
+}
+
+async function start(user) {
+  state.user = user;
+  state.email = user.email.toLowerCase();
+  const snap = await getDoc(doc(db, 'staff', state.email)).catch(() => null);
+  const me = snap?.data();
+  const active = me?.active && (!me.accessEndsAt || me.accessEndsAt.toMillis() > Date.now());
+  if (!active) {
+    root.innerHTML = `<div class="panel signin"><h2>No staff access</h2>
+      <p>${esc(state.email)} isn't set up as Wildewood admissions staff, or the access has ended.
+      Families should use the <a href="portal.html">family portal</a>.</p>
+      <button class="btn" id="out">Sign out</button></div>`;
+    $('#out').onclick = () => logOut();
+    return;
+  }
+  state.me = me;
+  state.roles = me.roles ?? [];
+  $('#topbar').classList.remove('hidden');
+  $('#chips').classList.remove('hidden');
+  $('#who').textContent = me.name || state.email;
+  $$('#nav a[data-roles]').forEach((a) => a.classList.toggle('hidden', !state.has(...a.dataset.roles.split(','))));
+  updateDoc(doc(db, 'staff', state.email), { lastLoginAt: serverTimestamp() }).catch(() => {});
+  subscribe();
+  route();
+}
+
+$('#theme').onclick = toggleTheme;
+$('#signout').onclick = () => logOut();
+
+completeLinkSignIn().catch((e) => toast(`Sign-in link problem: ${e.message}`, 6000));
+watchAuth((user) => {
+  if (user) { start(user); return; }
+  state.me = null;
+  state.listeners.forEach((u) => u());
+  $('#topbar').classList.add('hidden');
+  $('#chips').classList.add('hidden');
+  renderSignIn(root, {
+    title: 'Wildewood admissions: staff sign-in',
+    intro: 'Staff and committee members sign in with a one-time link sent to their email.',
+    sendLink, emulatorLinkFor,
+  });
+});

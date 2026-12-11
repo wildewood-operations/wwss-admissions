@@ -1,0 +1,96 @@
+// Admin (Shay): staff and roles, cycle dates and switches.
+import { doc, setDoc, updateDoc, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { db } from './fb.js';
+import { $, $$, esc, toast } from './dom.js';
+import { state, rerender } from './staff.js';
+
+const ROLES = {
+  admin: 'System admin',
+  admissionsComms: 'Admissions communications',
+  interviewer: 'Interviewer',
+  reviewCommittee: 'Review committee',
+  headOfSchool: 'Head of School (veto)',
+  aidCommittee: 'Financial aid committee',
+  learningSupport: 'Learning support (IEP / 504)',
+};
+
+export function renderAdmin(root) {
+  root.dataset.view = 'admin';
+  const s = state.settings;
+  const staff = [...state.staff].sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id));
+  root.innerHTML = `<div style="max-width:1000px;margin:0 auto">
+    <h2>Admin</h2>
+    <div class="panel" style="margin-bottom:16px">
+      <h3>Cycle settings (${esc(s.cycle ?? '2027-28')})</h3>
+      <form id="cycle"><div class="row">
+        <label class="field"><span>Applications due</span><input type="date" name="appDeadline" value="${esc(s.appDeadline ?? '2027-02-01')}"></label>
+        <label class="field"><span>Round 2 due</span><input type="date" name="round2Deadline" value="${esc(s.round2Deadline ?? '2027-02-15')}"></label>
+        <label class="field"><span>Aid documents due</span><input type="date" name="aidDeadline" value="${esc(s.aidDeadline ?? s.round2Deadline ?? '2027-02-15')}"></label>
+        <label class="field"><span>Lock target</span><input type="date" name="lockTargetDate" value="${esc(s.lockTargetDate ?? '2027-03-01')}"></label>
+      </div><div class="row">
+        <label class="field"><span>Family portal URL</span><input type="text" name="portalUrl" value="${esc(s.portalUrl ?? '')}"></label>
+        <label class="field"><span>Staff tracker URL</span><input type="text" name="trackerUrl" value="${esc(s.trackerUrl ?? '')}"></label>
+        <label class="field"><span>Admissions inbox (upload alerts)</span><input type="email" name="admissionsInbox" value="${esc(s.admissionsInbox ?? 'admissions@wildewoodschool.org')}"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="recsEnabled" ${s.recsEnabled ? 'checked' : ''}> Require recommendations in Round 2 (off: not advertised this cycle)</label>
+      <label class="check"><input type="checkbox" name="emailSendingEnabled" ${s.emailSendingEnabled ? 'checked' : ''}> Actually deliver email (leave off until the provider and domain are set up)</label>
+      <button class="btn primary" type="submit">Save settings</button></form>
+    </div>
+    <div class="panel">
+      <h3>Staff and committee members</h3>
+      <p class="small muted">Access is granted here by role, never by email domain. Board members are "external": set an access end date (after decision release).</p>
+      <table class="board"><thead><tr><th>Person</th><th>Roles</th><th>Access</th><th></th></tr></thead><tbody>
+      ${staff.map((p) => `<tr data-staff="${esc(p.id)}"><td><b>${esc(p.name ?? '')}</b><div class="small muted">${esc(p.id)}${p.external ? ' · external' : ''}</div></td>
+        <td>${Object.entries(ROLES).map(([k, v]) => `<label class="check small"><input type="checkbox" data-role="${k}" ${(p.roles ?? []).includes(k) ? 'checked' : ''}> ${v}</label>`).join('')}</td>
+        <td class="small"><label class="check"><input type="checkbox" data-active ${p.active ? 'checked' : ''}> Active</label>
+          Ends <input type="date" data-ends value="${p.accessEndsAt ? p.accessEndsAt.toDate().toISOString().slice(0, 10) : ''}" style="width:auto">
+          <div class="muted">${p.guidelinesAcceptedAt ? 'Guidelines accepted' : ''}</div></td>
+        <td><button class="btn small" data-save>Save</button></td></tr>`).join('')}
+      </tbody></table>
+      <h3 style="margin-top:16px">Add a person</h3>
+      <form id="addstaff"><div class="row">
+        <label class="field"><span>Name</span><input type="text" name="name" required></label>
+        <label class="field"><span>Email they'll sign in with</span><input type="email" name="email" required></label>
+        <label class="check" style="flex:0 1 auto"><input type="checkbox" name="external"> External (board member)</label>
+      </div>
+      <div>${Object.entries(ROLES).map(([k, v]) => `<label class="check small" style="display:inline-flex;margin-right:14px"><input type="checkbox" name="role" value="${k}"> ${v}</label>`).join('')}</div>
+      <button class="btn primary" type="submit">Add</button></form>
+    </div></div>`;
+
+  $('#cycle').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const data = {};
+    for (const k of ['appDeadline', 'round2Deadline', 'aidDeadline', 'lockTargetDate', 'portalUrl', 'trackerUrl', 'admissionsInbox']) data[k] = f.elements[k].value.trim();
+    data.recsEnabled = f.elements.recsEnabled.checked;
+    data.emailSendingEnabled = f.elements.emailSendingEnabled.checked;
+    if (data.emailSendingEnabled && !s.emailSendingEnabled
+      && !confirm('This makes every Auto email go to real families. Is the email provider set up and the domain verified?')) return;
+    await setDoc(doc(db, 'settings/cycle'), { ...data, updatedAt: serverTimestamp(), updatedBy: state.email }, { merge: true });
+    toast('Settings saved');
+  });
+
+  $$('[data-staff]').forEach((tr) => $('[data-save]', tr).onclick = async () => {
+    const roles = $$('[data-role]', tr).filter((c) => c.checked).map((c) => c.dataset.role);
+    const ends = $('[data-ends]', tr).value;
+    await updateDoc(doc(db, 'staff', tr.dataset.staff), {
+      roles, active: $('[data-active]', tr).checked,
+      accessEndsAt: ends ? Timestamp.fromDate(new Date(`${ends}T23:59:00`)) : null,
+    });
+    toast('Saved');
+  });
+
+  $('#addstaff').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const email = f.elements.email.value.trim().toLowerCase();
+    const roles = [...f.querySelectorAll('[name=role]:checked')].map((c) => c.value);
+    if (!roles.length) { toast('Pick at least one role'); return; }
+    await setDoc(doc(db, 'staff', email), {
+      email, name: f.elements.name.value.trim(), roles, active: true,
+      external: f.elements.external.checked, accessEndsAt: null, createdAt: serverTimestamp(), createdBy: state.email,
+    });
+    toast(`Added ${email}. They can sign in with an email link now.`);
+    rerender();
+  });
+}

@@ -1,0 +1,351 @@
+// The board: one row per applicant with phase dots, badges, filters and an
+// expandable detail panel (modeled on the College Launch Dashboard).
+import {
+  doc, updateDoc, addDoc, collection, query, where, onSnapshot, orderBy, serverTimestamp, deleteField,
+} from 'firebase/firestore';
+import { ref, getDownloadURL } from 'firebase/storage';
+import { db, storage } from './fb.js';
+import { $, $$, esc, toast } from './dom.js';
+import { state, rerender } from './staff.js';
+import { PHASES, PHASE_BY_KEY, activeSteps, phaseStatus, stepStatus, progressPercent, DECISIONS } from './shared/phases.js';
+import { computeMissingItems } from './shared/completeness.js';
+import { fmtDate, fmtDateTime } from './shared/dates.js';
+
+const filters = {
+  q: '', grade: '', cohort: '', assigned: '', hasAction: false, missing: false,
+  noInterview: false, round1: '', progress: '', archived: false, decision: '',
+};
+
+const nameOf = (a) => `${a.preferredName || a.firstName || ''} ${a.lastName || ''}`.trim();
+const canEdit = () => state.has('admin', 'admissionsComms');
+
+// ------------------------------------------------------------------ header chips
+
+function renderChips(all) {
+  const live = all.filter((a) => !a.archived);
+  const n = (f) => live.filter(f).length;
+  const chips = [
+    ['Applicants', live.length, null],
+    ['Round 1 complete', n((a) => a.round1Complete), () => { filters.round1 = 'yes'; }],
+    ['File complete', n((a) => a.fileComplete), null],
+    ['Missing items', n((a) => a.missingItems?.length), () => { filters.missing = true; }],
+    ['Interviews booked', n((a) => a.interview?.confirmedAt), null],
+    ['Decisions', n((a) => a.decision?.value), null],
+    ['Enrolled', n((a) => a.enrollment?.status === 'enrolled'), null],
+  ];
+  const hidden = all.length - live.length;
+  $('#chips').innerHTML = chips.map(([label, count], i) =>
+    `<button class="chip" data-chip="${i}"><b>${count}</b>${esc(label)}</button>`).join('')
+    + (hidden ? `<button class="chip ${filters.archived ? 'on' : ''}" data-chip="archived"><b>${hidden}</b>withdrawn / archived</button>` : '');
+  $$('#chips [data-chip]').forEach((b) => b.onclick = () => {
+    if (b.dataset.chip === 'archived') filters.archived = !filters.archived;
+    else chips[b.dataset.chip][2]?.();
+    location.hash = '#board';
+    rerender();
+  });
+}
+
+// ------------------------------------------------------------------ filters
+
+function passes(a) {
+  if (!!a.archived !== filters.archived) return false;
+  if (filters.q) {
+    const hay = `${nameOf(a)} ${a.firstName} ${a.currentSchool ?? ''} ${(a.tags ?? []).join(' ')}`.toLowerCase();
+    if (!hay.includes(filters.q.toLowerCase())) return false;
+  }
+  if (filters.grade && String(a.gradeApplyingFor) !== filters.grade) return false;
+  if (filters.cohort && a.cohort !== filters.cohort) return false;
+  if (filters.assigned === 'me' && !(a.assignedStaffIds ?? []).includes(state.email)) return false;
+  if (filters.assigned === 'none' && (a.assignedStaffIds ?? []).length) return false;
+  if (filters.hasAction && !a.nextAction) return false;
+  if (filters.missing && !a.missingItems?.length) return false;
+  if (filters.noInterview && a.interview?.confirmedAt) return false;
+  if (filters.round1 === 'yes' && !a.round1Complete) return false;
+  if (filters.round1 === 'no' && a.round1Complete) return false;
+  if (filters.decision === 'none' && a.decision?.value) return false;
+  if (filters.decision && filters.decision !== 'none' && a.decision?.value !== filters.decision) return false;
+  const p = progressPercent(a, state.settings);
+  if (filters.progress === 'lt50' && p >= 50) return false;
+  if (filters.progress === 'gte50' && p < 50) return false;
+  return true;
+}
+
+function filterBar() {
+  return `<div class="filters" id="filters">
+    <input type="search" id="f-q" placeholder="Search name, school, tag…" value="${esc(filters.q)}">
+    <select id="f-grade"><option value="">All grades</option>${[9, 10, 11, 12].map((g) => `<option ${filters.grade == g ? 'selected' : ''}>${g}</option>`).join('')}</select>
+    <select id="f-cohort"><option value="">Both cohorts</option><option value="9-10" ${filters.cohort === '9-10' ? 'selected' : ''}>Grades 9–10</option><option value="11-12" ${filters.cohort === '11-12' ? 'selected' : ''}>Grades 11–12</option></select>
+    <select id="f-round1"><option value="">Round 1: any</option><option value="yes" ${filters.round1 === 'yes' ? 'selected' : ''}>Round 1 complete</option><option value="no" ${filters.round1 === 'no' ? 'selected' : ''}>Round 1 incomplete</option></select>
+    <select id="f-progress"><option value="">Any progress</option><option value="lt50" ${filters.progress === 'lt50' ? 'selected' : ''}>Under 50%</option><option value="gte50" ${filters.progress === 'gte50' ? 'selected' : ''}>50% or more</option></select>
+    <select id="f-assigned"><option value="">Anyone assigned</option><option value="me" ${filters.assigned === 'me' ? 'selected' : ''}>Assigned to me</option><option value="none" ${filters.assigned === 'none' ? 'selected' : ''}>Unassigned</option></select>
+    <select id="f-decision"><option value="">Any decision</option><option value="none" ${filters.decision === 'none' ? 'selected' : ''}>No decision yet</option>${Object.entries(DECISIONS).map(([k, v]) => `<option value="${k}" ${filters.decision === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+    <label class="check small"><input type="checkbox" id="f-hasAction" ${filters.hasAction ? 'checked' : ''}> Has next action</label>
+    <label class="check small"><input type="checkbox" id="f-missing" ${filters.missing ? 'checked' : ''}> Missing items</label>
+    <label class="check small"><input type="checkbox" id="f-noInterview" ${filters.noInterview ? 'checked' : ''}> Interview not booked</label>
+    <button class="btn link small" id="f-clear">Clear</button>
+  </div>`;
+}
+
+function wireFilters() {
+  const bind = (id, key, prop = 'value') => {
+    const el = $(`#f-${id}`);
+    el.addEventListener(el.type === 'search' ? 'input' : 'change', () => { filters[key] = el[prop]; renderRows(); });
+  };
+  bind('q', 'q'); bind('grade', 'grade'); bind('cohort', 'cohort'); bind('round1', 'round1');
+  bind('progress', 'progress'); bind('assigned', 'assigned'); bind('decision', 'decision');
+  bind('hasAction', 'hasAction', 'checked'); bind('missing', 'missing', 'checked'); bind('noInterview', 'noInterview', 'checked');
+  $('#f-clear').onclick = () => {
+    Object.assign(filters, { q: '', grade: '', cohort: '', assigned: '', hasAction: false, missing: false, noInterview: false, round1: '', progress: '', decision: '' });
+    rerender();
+  };
+}
+
+// ------------------------------------------------------------------ board
+
+export function renderBoard(root) {
+  const all = [...state.applicants.values()];
+  renderChips(all);
+  if (root.dataset.view !== 'board') {
+    root.dataset.view = 'board';
+    root.innerHTML = `${filterBar()}<div id="board-wrap"></div>`;
+    wireFilters();
+  }
+  renderRows();
+}
+
+function dotsFor(a) {
+  return PHASES.map((p) => {
+    const st = phaseStatus(a, p, state.settings);
+    return `<button class="dot ${st}" data-dot="${p.key}" data-id="${a.id}" title="${esc(p.label)}: ${st}" aria-label="${esc(p.label)}"></button>`;
+  }).join('');
+}
+
+function badgesFor(a) {
+  const b = [];
+  b.push(a.round1Complete ? '<span class="badge ok">Round 1 ✓</span>' : '<span class="badge warn">Round 1 incomplete</span>');
+  if (a.fileComplete) b.push('<span class="badge ok">File complete</span>');
+  if (a.missingItems?.length) b.push(`<span class="badge bad">${a.missingItems.length} missing</span>`);
+  if (a.decision?.value) b.push(`<span class="badge">${esc(DECISIONS[a.decision.value] ?? a.decision.value)}</span>`);
+  return b.join('');
+}
+
+function renderRows() {
+  const wrap = $('#board-wrap');
+  if (!wrap) return;
+  const rows = [...state.applicants.values()].filter(passes)
+    .sort((x, y) => (x.lastName ?? '').localeCompare(y.lastName ?? '') || (x.firstName ?? '').localeCompare(y.firstName ?? ''));
+
+  if (!state.applicants.size) {
+    wrap.innerHTML = `<div class="panel"><h3>No applications yet</h3><p class="muted">Applications are due Feb 1.
+      ${canEdit() ? 'Log the first one with <a href="#new">New application</a>.' : ''}</p></div>`;
+    return;
+  }
+  const keep = {};
+  for (const id of ['d-note', 'd-next', 'd-nextdue', 'd-tags']) {
+    const el = document.getElementById(id);
+    if (el && (id === 'd-note' || el === document.activeElement)) keep[id] = el.value;
+  }
+  const focused = document.activeElement?.id;
+  const staffName = (e) => state.staff.find((s) => s.id === e)?.name?.split(' ')[0] ?? e.split('@')[0];
+  wrap.innerHTML = `<table class="board">
+    <thead><tr><th>Student</th><th>Phases <span class="muted" style="text-transform:none">(${PHASES.map((p) => p.short).join(' · ')})</span></th><th>Progress</th><th>Next action</th><th>Tags / assigned</th></tr></thead>
+    <tbody>${rows.map((a) => {
+      const pct = progressPercent(a, state.settings);
+      const open = state.expanded === a.id;
+      return `<tr class="applicant ${open ? 'expanded' : ''}" data-row="${a.id}">
+        <td><div class="name">${esc(nameOf(a))}</div>
+          <div class="small muted">Grade ${esc(a.gradeApplyingFor)} · ${esc(a.cohort ?? '')} · ${esc(a.currentSchool ?? '')}</div>
+          <div>${badgesFor(a)}</div></td>
+        <td><div class="dots">${dotsFor(a)}</div></td>
+        <td><div class="bar" title="${pct}%"><i style="width:${pct}%"></i></div><div class="small muted">${pct}%</div></td>
+        <td class="small">${esc(a.nextAction ?? '')}${a.nextActionDue ? `<div class="muted">due ${esc(fmtDate(a.nextActionDue))}</div>` : ''}</td>
+        <td>${(a.tags ?? []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+          <div class="small muted">${(a.assignedStaffIds ?? []).map(staffName).map(esc).join(', ')}</div></td>
+      </tr>${open ? `<tr class="expanded"><td colspan="5">${detailHtml(a)}</td></tr>` : ''}`;
+    }).join('')}</tbody></table>
+    <p class="small muted">${rows.length} shown</p>`;
+
+  $$('tr.applicant', wrap).forEach((tr) => tr.addEventListener('click', (e) => {
+    if (e.target.closest('.dot')) return;
+    state.expanded = state.expanded === tr.dataset.row ? null : tr.dataset.row;
+    renderRows();
+  }));
+  $$('.dot', wrap).forEach((d) => d.addEventListener('click', (e) => { e.stopPropagation(); openPopover(d); }));
+  if (state.expanded) wireDetail(state.applicants.get(state.expanded));
+  for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el) el.value = v; }
+  if (focused?.startsWith('d-')) document.getElementById(focused)?.focus();
+}
+
+// ------------------------------------------------------------------ step updates
+
+async function setStep(a, phaseKey, stepKey, status) {
+  await updateDoc(doc(db, 'applicants', a.id), {
+    [`phases.${phaseKey}.steps.${stepKey}`]: { status, at: serverTimestamp(), by: state.email },
+    updatedAt: serverTimestamp(),
+  });
+  await logActivity(a.id, 'stepChanged', { phase: phaseKey, step: stepKey, status });
+}
+
+export function logActivity(applicantId, type, detail = {}) {
+  return addDoc(collection(db, 'activity'), { applicantId, type, detail, actorEmail: state.email, at: serverTimestamp() });
+}
+
+function stepsHtml(a, phase) {
+  return activeSteps(phase, state.settings).map((s) => {
+    const st = stepStatus(a, phase.key, s.key);
+    const ctl = canEdit() && !s.auto
+      ? `<select data-step="${phase.key}.${s.key}">${['notStarted', 'inProgress', 'done', 'na'].map((v) =>
+        `<option value="${v}" ${v === st ? 'selected' : ''}>${{ notStarted: 'Not started', inProgress: 'In progress', done: 'Done', na: 'N/A' }[v]}</option>`).join('')}</select>`
+      : `<span class="small muted">${st}</span>`;
+    return `<div class="step"><span>${esc(s.label)}${s.optional ? ' <span class="opt">(optional)</span>' : ''}</span>${ctl}</div>`;
+  }).join('');
+}
+
+function openPopover(dot) {
+  document.querySelector('.popover')?.remove();
+  const a = state.applicants.get(dot.dataset.id);
+  const phase = PHASE_BY_KEY[dot.dataset.dot];
+  const pop = document.createElement('div');
+  pop.className = 'popover';
+  pop.innerHTML = `<h4>${esc(phase.label)}: ${esc(nameOf(a))}</h4>${stepsHtml(a, phase)}`;
+  document.body.append(pop);
+  const r = dot.getBoundingClientRect();
+  pop.style.top = `${window.scrollY + r.bottom + 6}px`;
+  pop.style.left = `${Math.min(window.scrollX + r.left, window.scrollX + innerWidth - pop.offsetWidth - 12)}px`;
+  wireStepSelects(pop, a);
+  setTimeout(() => document.addEventListener('click', function close(e) {
+    if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener('click', close); }
+  }), 0);
+}
+
+function wireStepSelects(container, a) {
+  $$('select[data-step]', container).forEach((sel) => sel.addEventListener('change', async () => {
+    const [p, s] = sel.dataset.step.split('.');
+    try { await setStep(a, p, s, sel.value); toast('Saved'); } catch (e) { toast(`Not saved: ${e.message}`); }
+  }));
+}
+
+// ------------------------------------------------------------------ detail panel
+
+const sub = { id: null, docs: [], notes: [], activity: [], unsubs: [] };
+
+function ensureDetailData(a) {
+  if (sub.id === a.id) return;
+  sub.unsubs.forEach((u) => u());
+  Object.assign(sub, { id: a.id, docs: [], notes: [], activity: [], unsubs: [] });
+  if (!canEdit()) return; // committee/interviewer detail views arrive in later phases
+  const watch = (q, key) => sub.unsubs.push(onSnapshot(q, (s) => {
+    sub[key] = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (state.expanded === a.id) renderRows();
+  }, (e) => console.warn(key, e.message)));
+  watch(query(collection(db, 'documents'), where('applicantId', '==', a.id)), 'docs');
+  watch(query(collection(db, 'notes'), where('applicantId', '==', a.id)), 'notes');
+  watch(query(collection(db, 'activity'), where('applicantId', '==', a.id), orderBy('at', 'desc')), 'activity');
+}
+
+function detailHtml(a) {
+  ensureDetailData(a);
+  const pct = progressPercent(a, state.settings);
+  const missing = computeMissingItems(a, state.settings);
+  const prefs = a.interview?.preferredTimes ?? [];
+  const staffOpts = state.staff.filter((s) => s.active && !s.external)
+    .map((s) => `<option value="${esc(s.id)}" ${(a.assignedStaffIds ?? []).includes(s.id) ? 'selected' : ''}>${esc(s.name || s.id)}</option>`).join('');
+  const ts = (t) => (t?.toDate ? fmtDateTime(t) : '');
+  const ed = canEdit();
+
+  return `<div class="detail">
+    <div>
+      <section><div class="bar"><i style="width:${pct}%"></i></div><span class="small muted">${pct}% of required steps done</span></section>
+      <section><h3>Phases</h3><div class="phase-grid">${PHASES.map((p) => `
+        <div class="phase-card"><h5><span class="dot ${phaseStatus(a, p, state.settings)}" style="width:12px;height:12px"></span>${esc(p.label)}</h5>
+        <ul>${activeSteps(p, state.settings).map((s) => `<li class="${stepStatus(a, p.key, s.key)}">${esc(s.label)}</li>`).join('')}</ul></div>`).join('')}
+      </div><p class="small muted">Click a dot on the row to change a step.</p></section>
+      <section><h3>Still needed from the family</h3>${missing.length ? `<ul class="small">${missing.map((m) => `<li>${esc(m.label)}</li>`).join('')}</ul>` : '<p class="small">Nothing. Round 2 due ' + esc(fmtDate(a.round2?.dueDate)) + '.</p>'}
+        <p class="small muted">Round 2 due ${esc(fmtDate(a.round2?.extensionUntil || a.round2?.dueDate))}${a.round2?.extensionUntil ? ' (extended)' : ''}</p>
+        ${ed ? `<label class="small">Extend to <input type="date" id="d-ext" value="${esc(a.round2?.extensionUntil ?? '')}" style="width:auto"></label>` : ''}</section>
+      <section><h3>Interview</h3>
+        <p class="small">${a.interview?.confirmedAt ? `Confirmed: <b>${esc(fmtDateTime(a.interview.confirmedAt))}</b>` : 'Not confirmed yet.'}</p>
+        <p class="small muted">Family's preferred times: ${prefs.length ? prefs.map((t) => esc(fmtDateTime(t))).join(' · ') : 'none given'}</p></section>
+      ${ed ? `<section><h3>Next action</h3>
+        <div class="row"><input type="text" id="d-next" value="${esc(a.nextAction ?? '')}" placeholder="e.g. Call about missing transcript">
+        <input type="date" id="d-nextdue" value="${esc(a.nextActionDue ?? '')}" style="flex:0 0 160px"></div>
+        <div class="row" style="margin-top:8px"><select id="d-assign" multiple size="3">${staffOpts}</select>
+        <input type="text" id="d-tags" value="${esc((a.tags ?? []).join(', '))}" placeholder="Tags, comma separated"></div>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn primary" id="d-save">Save</button>
+          <button class="btn" id="d-email">Email family</button>
+          <button class="btn" id="d-archive">${a.archived ? 'Restore' : 'Withdraw / archive'}</button>
+        </div></section>` : ''}
+    </div>
+    <div>
+      <section><h3>Documents</h3>${sub.docs.length ? `<ul class="small">${sub.docs.map((d) => `<li>
+        <button class="btn link" data-open="${esc(d.storagePath ?? '')}">${esc(d.category)}: ${esc(d.fileName ?? 'file')}</button>
+        <span class="muted">${esc(ts(d.at))} · ${esc(d.reviewStatus ?? '')}</span>
+        ${ed && d.reviewStatus === 'received' ? `<button class="btn link" data-review="${d.id}">mark reviewed</button>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">None yet.</p>'}</section>
+      ${ed ? `<section><h3>Notes</h3>
+        ${sub.notes.sort((x, y) => (y.at?.seconds ?? 0) - (x.at?.seconds ?? 0)).map((n) => `<div class="note ${n.visibility}">
+          ${esc(n.body)}<div class="small muted">${esc(n.authorEmail)} · ${esc(ts(n.at))} · ${n.visibility === 'family' ? 'visible to family' : 'internal'}</div></div>`).join('')}
+        <textarea id="d-note" placeholder="Add a note…"></textarea>
+        <div style="display:flex;gap:8px;margin-top:6px;align-items:center">
+          <select id="d-vis" style="width:auto"><option value="internal">Internal only</option><option value="family">Visible to family</option></select>
+          <button class="btn" id="d-addnote">Add note</button></div></section>
+      <section><h3>Activity</h3><ul class="timeline">${sub.activity.map((x) => `<li>${esc(ts(x.at))} · ${esc(x.actorEmail)} · ${esc(x.type)} ${esc(x.detail?.phase ? `${x.detail.phase}.${x.detail.step} → ${x.detail.status}` : (x.detail?.category ?? ''))}</li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul></section>` : ''}
+    </div></div>`;
+}
+
+function wireDetail(a) {
+  if (!a) return;
+  $$('[data-open]').forEach((b) => b.onclick = async () => {
+    try { window.open(await getDownloadURL(ref(storage, b.dataset.open)), '_blank', 'noopener'); }
+    catch (e) { toast(`Can't open: ${e.message}`); }
+  });
+  if (!canEdit()) return;
+  $$('[data-review]').forEach((b) => b.onclick = async () => {
+    await updateDoc(doc(db, 'documents', b.dataset.review), { reviewStatus: 'accepted', reviewedBy: state.email, reviewedAt: serverTimestamp() });
+    await logActivity(a.id, 'documentReviewed', { docId: b.dataset.review });
+  });
+  $('#d-ext')?.addEventListener('change', async (e) => {
+    await updateDoc(doc(db, 'applicants', a.id), { 'round2.extensionUntil': e.target.value || deleteField() });
+    await logActivity(a.id, 'extensionSet', { until: e.target.value || null });
+    toast('Extension saved');
+  });
+  $('#d-save').onclick = async () => {
+    await updateDoc(doc(db, 'applicants', a.id), {
+      nextAction: $('#d-next').value.trim(),
+      nextActionDue: $('#d-nextdue').value || null,
+      assignedStaffIds: [...$('#d-assign').selectedOptions].map((o) => o.value),
+      tags: $('#d-tags').value.split(',').map((t) => t.trim()).filter(Boolean),
+      updatedAt: serverTimestamp(),
+    });
+    await logActivity(a.id, 'detailsUpdated');
+    toast('Saved');
+  };
+  $('#d-archive').onclick = async () => {
+    if (!confirm(a.archived ? 'Restore this applicant to the board?' : 'Mark this applicant as withdrawn / archived?')) return;
+    await updateDoc(doc(db, 'applicants', a.id), { archived: !a.archived, updatedAt: serverTimestamp() });
+    await logActivity(a.id, a.archived ? 'restored' : 'archived');
+  };
+  $('#d-addnote').onclick = async () => {
+    const body = $('#d-note').value.trim();
+    if (!body) return;
+    await addDoc(collection(db, 'notes'), {
+      applicantId: a.id, familyId: a.familyId, body, visibility: $('#d-vis').value, authorEmail: state.email, at: serverTimestamp(),
+    });
+    await logActivity(a.id, 'noteAdded', { visibility: $('#d-vis').value });
+  };
+  $('#d-email').onclick = () => emailFamily(a);
+}
+
+async function emailFamily(a) {
+  const subject = prompt(`Subject of your email to ${nameOf(a)}'s family:`);
+  if (!subject) return;
+  const body = prompt('Message (it goes out with the Wildewood header and footer; replies come to admissions@):');
+  if (!body) return;
+  await addDoc(collection(db, 'emailQueue'), {
+    template: 'staffMessage', stream: 'admissions', mode: 'auto', status: 'queued',
+    to: [], // the sender looks up the family's guardian emails vars: { subject, body },
+    applicantId: a.id, familyId: a.familyId, createdBy: state.email, createdAt: serverTimestamp(),
+  });
+  await logActivity(a.id, 'emailQueued', { subject });
+  toast('Queued. Quiet hours (8 pm to 7 am) are respected.');
+}

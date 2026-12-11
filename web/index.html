@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>WWSS Admissions</title>
+  <link rel="stylesheet" href="css/app.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "firebase/app": "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js",
+      "firebase/auth": "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js",
+      "firebase/firestore": "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js",
+      "firebase/storage": "https://www.gstatic.com/firebasejs/13.5.0/firebase-storage.js",
+      "firebase/functions": "https://www.gstatic.com/firebasejs/13.5.0/firebase-functions.js"
+    }
+  }
+  </script>
+  <script>
+    (function () { var t = localStorage.getItem('wwssTheme'); if (t) document.documentElement.dataset.theme = t; })();
+  </script>
+</head>
+<body>
+  <header class="topbar hidden" id="topbar">
+    <div class="inner">
+      <div class="brand">WWSS Admissions</div>
+      <nav id="nav">
+        <a href="#board" data-view="board">Board</a>
+        <a href="#new" data-view="new" data-roles="admin,admissionsComms">New application</a>
+        <a href="#attention" data-view="attention" data-roles="admin,admissionsComms">Needs attention</a>
+        <a href="#email" data-view="email" data-roles="admin,admissionsComms">Email</a>
+        <a href="#admin" data-view="admin" data-roles="admin">Admin</a>
+      </nav>
+      <div class="spacer"></div>
+      <span class="who" id="who"></span>
+      <button class="btn" id="theme" title="Light / dark">◐</button>
+      <button class="btn" id="signout">Sign out</button>
+    </div>
+  </header>
+  <div class="chips hidden" id="chips"></div>
+  <main id="app"><p class="muted">Loading…</p></main>
+  <script type="module" src="js/staff.js"></script>
+</body>
+</html>

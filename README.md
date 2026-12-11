@@ -1,0 +1,103 @@
+# WWSS Admissions
+
+The admissions system for Wildewood Secondary School's founding class: a staff tracker, a family portal, and automatic email. Built to spec v0.5. **Phase 1** (staff tracker, intake, portal, transcript upload, Phase 1 emails) is in place, along with the security rules for every need-blind safeguard in spec 5.1.
+
+| Part | Where |
+|---|---|
+| Staff tracker | `web/index.html`, `web/js/staff*.js` |
+| Family portal | `web/portal.html`, `web/js/portal.js` |
+| Business logic (shared by browser and server) | `functions/shared/` |
+| Cloud Functions (emails, derived fields, aid viewer) | `functions/index.js`, `functions/email/` |
+| Security rules | `firestore.rules`, `storage.rules` |
+| Rules tests (emulator) | `tests/` |
+
+No build step: the web app is plain ES modules plus the Firebase SDK from Google's CDN. GitHub Pages serves `web/` as is. (Vite was dropped because Windows Smart App Control blocks its unsigned native binary.)
+
+## Run it locally
+
+Needs Node 22+ and Java 21+ (for the Firebase emulators). Everything runs against a local **demo** project, so nothing touches real data or sends real email.
+
+```powershell
+npm install
+cd functions; npm install; cd ..
+```
+
+Terminal 1, the emulators (Auth, Firestore, Storage, Functions):
+
+```powershell
+npm run emulators
+```
+
+Terminal 2, fake data, then the web server:
+
+```powershell
+npm run seed
+```
+
+```powershell
+npm run dev
+```
+
+- Staff: http://localhost:5173. Sign in as `shay@example.org` (admin) or `josh@example.org`. In local mode the sign-in page shows the email link directly.
+- Families: http://localhost:5173/portal.html. Sign in as `morgan.rivera@example.com`, or as any guardian email you enter in **New application**.
+- Emulator dashboard: http://localhost:4000
+
+## Tests
+
+```powershell
+npm test
+```
+
+This runs the security rules against the emulator (family isolation, role scoping, every need-blind rule, veto and lock), plus the completeness unit tests. CI runs the same tests on every push.
+
+## Security model (read before changing rules)
+
+- **Staff are keyed by email** in `staff/{email}` with a `roles` list. Access comes from that list, never from an email domain. An admin adds a person in **Admin**, and they can sign in right away with an email link.
+- **Board members** are `external: true` with an `accessEndsAt` date. Access stops automatically after that date.
+- **Need-blind (spec 5.1).** Nothing about financial aid is stored on `applicants`, and the rules reject any attempt to write it there. Aid lives in `aidFiles`, `aidDocuments`, `aidActivity` and `aidSettings`, readable only by:
+  - the admin, with 2-step sign-in
+  - the aid committee, with 2-step sign-in, after `settings/cycle.admissionLocked` is true, and only for students whose locked decision is eligible
+  - the family it belongs to
+- **Aid document bytes** are never readable from Storage by staff. Staff view them through the `openAidDocument` function, which re-checks the gate, writes `accessLog`, and returns the file for in-browser display.
+- **Families** read `portal/{applicantId}`, a family-safe copy the server writes. They never read `applicants`, so internal notes, tags, votes and next actions can't leak.
+- **Logs are append-only.** `activity` (staff actions) and `accessLog` / `aidActivity` (aid views). Josh can't see the aid logs.
+- **Conflicts of interest** block voting in the rules. Hiding a conflicted file from the board is a display setting.
+- **2-step verification** needs Firebase Authentication upgraded to Identity Platform (free tier is fine). Use TOTP (an authenticator app) to avoid SMS charges.
+
+## Email
+
+Emails queue in `emailQueue` and the `onEmailQueued` function sends them. The default is **simulated**: rendered and logged in **Email > Sent log** with a preview, but not delivered. To go live (ask Shay first, per spec 13):
+
+1. Choose Resend or Postmark. Verify `wildewoodschool.org` with the provider's DNS records.
+2. Run `firebase functions:secrets:set EMAIL_API_KEY`. Never commit the key.
+3. Set `emailProvider` (`resend` or `postmark`) on `settings/cycle`, then tick "Actually deliver email" in **Admin**.
+
+**Editing wording without code:** create a document `emailTemplates/{key}` with `subject`, `body` and optionally `mode` (`auto` / `draft`). The keys and default text are in `functions/email/templates.js`. In the body, a blank line starts a paragraph, `- ` makes a bullet, and `[text](url)` makes a link.
+
+Quiet hours (8 pm to 7 am Eastern) hold family email. A scheduled job sends it in the morning.
+
+## Production setup (one time)
+
+1. Create the Firebase project under the **WWSS Gmail account**. Add Shay as a second owner, and set the billing budget alert at $10 on the school's card (Blaze plan).
+2. Enable Email link sign-in (Authentication > Sign-in method). Add the GitHub Pages domain to Authorized domains.
+3. Paste the web config into `web/js/config.js` (`PROD_CONFIG`).
+4. Set `.firebaserc` `default` to the real project id. Then deploy the rules and functions:
+
+   ```powershell
+   npx firebase deploy --only firestore,storage,functions
+   ```
+5. Create the first admin. In the Firebase console, add a document `staff/{your email}` with `roles: ["admin"]`, `active: true`, `email`, `name`. After that, add everyone else from **Admin**.
+6. In **Admin**, set the portal and tracker URLs to the live addresses.
+7. GitHub: Settings > Pages > Source: **GitHub Actions**. Pushing to `main` tests and deploys `web/`.
+
+## Rolling over to next cycle
+
+Change the dates on `settings/cycle` (`cycle`, `appDeadline`, `round2Deadline`, `aidDeadline`, `lockTargetDate`, `decisionReleaseAt`, `depositDeadline`), set `admissionLocked: false`, and archive last cycle's applicants. A rollover script comes in a later phase.
+
+## What's next (spec section 12)
+
+- Phase 2 (Jan 15): aid interest question and uploads in the portal, Shay's aid document check view, aid emails
+- Phase 3 (Jan 30): interview scheduling, .ics invites, reminders, notes form
+- Phase 4 (Feb 20): committee accounts and guidelines, voting UI, veto, lock, aid committee view. The rules for these are already in place and tested.
+- Phase 5 (Mar 5): decision letters and the scheduled Mar 10 release
+- Phase 6 (Mar 10): enrollment

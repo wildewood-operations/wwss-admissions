@@ -1,0 +1,312 @@
+// Cloud Functions for WWSS admissions (Phase 1 + the aid document viewer).
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { getStorage } from 'firebase-admin/storage';
+import { setGlobalOptions } from 'firebase-functions/v2';
+import { onDocumentWritten, onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { defineSecret } from 'firebase-functions/params';
+
+import { deriveApplicantFields, computeMissingItems } from './shared/completeness.js';
+import { buildPortal } from './shared/portal.js';
+import { needsAttention } from './shared/attention.js';
+import { fmtDate, isoDay, addDays, inQuietHours } from './shared/dates.js';
+import { BRAND, TEMPLATES, fill, bodyToHtml, bodyToText, wrapHtml } from './email/templates.js';
+import { deliver } from './email/provider.js';
+
+initializeApp();
+const db = getFirestore();
+setGlobalOptions({ region: 'us-east1', maxInstances: 5 });
+
+const EMAIL_API_KEY = defineSecret('EMAIL_API_KEY');
+const IS_EMULATOR = process.env.FUNCTIONS_EMULATOR === 'true';
+
+// ---------------------------------------------------------------- helpers
+
+async function getSettings() {
+  const snap = await db.doc('settings/cycle').get();
+  return {
+    appDeadline: '2027-02-01',
+    round2Deadline: '2027-02-15',
+    lockTargetDate: '2027-03-01',
+    recsEnabled: false,
+    emailSendingEnabled: false,
+    portalUrl: 'http://localhost:5173/portal.html',
+    trackerUrl: 'http://localhost:5173/',
+    admissionsInbox: BRAND.admissionsEmail,
+    ...(snap.exists ? snap.data() : {}),
+  };
+}
+
+function logActivity(applicantId, type, detail = {}, actorEmail = 'system') {
+  return db.collection('activity').add({ applicantId, type, detail, actorEmail, at: FieldValue.serverTimestamp() });
+}
+
+function guardianInfo(family) {
+  const guardians = family?.guardians ?? [];
+  const to = guardians.map((g) => g.email).filter(Boolean);
+  const names = guardians.map((g) => g.name).filter(Boolean);
+  return { to, guardianNames: names.length ? names.join(' and ') : 'Families' };
+}
+
+/**
+ * Adds a message to /emailQueue. Deterministic ids make retries idempotent:
+ * a trigger that fires twice cannot send the same email twice.
+ */
+async function enqueue(templateKey, { id, to, vars = {}, applicantId = null, familyId = null, createdBy = 'system' }) {
+  const override = (await db.doc(`emailTemplates/${templateKey}`).get()).data() ?? {};
+  const tpl = { ...TEMPLATES[templateKey], ...override };
+  const ref = id ? db.doc(`emailQueue/${id}`) : db.collection('emailQueue').doc();
+  try {
+    await ref.create({
+      template: templateKey, stream: TEMPLATES[templateKey].stream, mode: tpl.mode,
+      status: tpl.mode === 'auto' ? 'queued' : 'pendingApproval',
+      to, vars, applicantId, familyId, createdBy, createdAt: FieldValue.serverTimestamp(),
+    });
+  } catch (e) {
+    if (e.code !== 6 /* ALREADY_EXISTS */) throw e;
+  }
+}
+
+// ---------------------------------------------------------------- applicants
+
+export const onApplicantWritten = onDocumentWritten('applicants/{id}', async (event) => {
+  const id = event.params.id;
+  const before = event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data.after.exists ? event.data.after.data() : null;
+  if (!after) { await db.doc(`portal/${id}`).delete(); return; }
+
+  const settings = await getSettings();
+  const updates = {};
+  const isNew = !before;
+
+  if (isNew) {
+    // Round 2 is requested the moment an application is logged (spec v0.4),
+    // and late applicants still get at least two weeks.
+    const twoWeeks = addDays(new Date(), 14);
+    const dueDate = settings.round2Deadline > twoWeeks ? settings.round2Deadline : twoWeeks;
+    updates.round2 = { ...(after.round2 ?? {}), requestedAt: FieldValue.serverTimestamp(), dueDate, recsRequired: !!settings.recsEnabled };
+    updates['phases.round2.steps.requested'] = { status: 'done', at: Timestamp.now(), by: 'system' };
+    updates['phases.application.steps.inviteSent'] = { status: 'done', at: Timestamp.now(), by: 'system' };
+  }
+
+  const derived = deriveApplicantFields(after, settings);
+  for (const [k, v] of Object.entries(derived)) {
+    if (JSON.stringify(after[k]) !== JSON.stringify(v)) updates[k] = v;
+  }
+  const fcStep = derived.fileComplete ? 'done' : 'notStarted';
+  if ((after.phases?.review?.steps?.fileComplete?.status ?? 'notStarted') !== fcStep) {
+    updates['phases.review.steps.fileComplete'] = { status: fcStep, at: Timestamp.now(), by: 'system' };
+  }
+
+  // Only write when something changed, otherwise this trigger would loop.
+  if (Object.keys(updates).length) {
+    updates.updatedAt = FieldValue.serverTimestamp();
+    await event.data.after.ref.update(updates);
+  }
+
+  const merged = { ...after, ...derived, round2: { ...(after.round2 ?? {}), ...(updates.round2 ?? {}) } };
+  await db.doc(`portal/${id}`).set(buildPortal(id, merged, settings));
+
+  if (!isNew) return;
+
+  // ---- emails for a newly logged application
+  const family = (await db.doc(`families/${after.familyId}`).get()).data();
+  const { to, guardianNames } = guardianInfo(family);
+  if (!to.length) return;
+  const vars = {
+    guardianNames, studentFirst: after.preferredName || after.firstName, grade: after.gradeApplyingFor,
+    portalUrl: settings.portalUrl, round2Due: fmtDate(updates.round2.dueDate),
+  };
+  const common = { to, applicantId: id, familyId: after.familyId };
+
+  await enqueue('applicationReceived', { ...common, id: `${id}_applicationReceived`, vars });
+
+  const r2 = computeMissingItems(after, settings).filter((m) => m.key.startsWith('round2.'));
+  await enqueue('round2Request', {
+    ...common, id: `${id}_round2Request`,
+    vars: { ...vars, round2Items: r2.map((m) => `- ${m.label}`).join('\n') || '- Transcripts / report cards' },
+  });
+
+  const sections = computeMissingItems(after, settings).filter((m) => m.key.startsWith('application.'));
+  if (sections.length) {
+    await enqueue('missingSections', {
+      ...common, id: `${id}_missingSections`,
+      vars: { ...vars, missingList: sections.map((m) => `- ${m.label}`).join('\n') },
+    });
+  }
+  await logActivity(id, 'round2Requested', { dueDate: updates.round2.dueDate });
+});
+
+// ---------------------------------------------------------------- uploads
+
+const UPLOAD_STEP = { transcript: ['round2', 'transcripts'], iep: ['round2', 'iep'], recommendation: ['round2', 'recs'] };
+
+export const onDocumentUploaded = onDocumentCreated('documents/{docId}', async (event) => {
+  const d = event.data.data();
+  const step = UPLOAD_STEP[d.category];
+  const appRef = db.doc(`applicants/${d.applicantId}`);
+  const applicant = (await appRef.get()).data();
+  if (!applicant) return;
+
+  if (step) {
+    const [phase, key] = step;
+    if (applicant.phases?.[phase]?.steps?.[key]?.status !== 'done') {
+      await appRef.update({
+        [`phases.${phase}.steps.${key}`]: { status: 'done', at: Timestamp.now(), by: d.uploadedBy },
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+  }
+  await logActivity(d.applicantId, 'documentUploaded', { category: d.category, docId: event.params.docId }, d.uploadedBy);
+
+  const family = (await db.doc(`families/${d.familyId}`).get()).data();
+  if (family?.guardianEmails?.includes(d.uploadedBy)) {
+    const settings = await getSettings();
+    await enqueue('uploadReceived', {
+      id: `upload_${event.params.docId}`, to: [settings.admissionsInbox], applicantId: d.applicantId,
+      vars: {
+        uploader: d.uploadedBy, category: d.category, trackerUrl: settings.trackerUrl,
+        studentName: `${applicant.firstName} ${applicant.lastName}`,
+      },
+    });
+  }
+});
+
+// ---------------------------------------------------------------- email sending
+
+async function sendQueued(ref) {
+  const settings = await getSettings();
+  // Claim the message in a transaction so two runs never send it twice.
+  const msg = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const m = snap.data();
+    if (!m || !['queued', 'approved'].includes(m.status)) return null;
+    if (m.stream !== 'internal' && inQuietHours()) return null;
+    tx.update(ref, { status: 'sending' });
+    return m;
+  });
+  if (!msg) return;
+
+  // "Email family" messages name the family; resolve guardians at send time.
+  if (!msg.to?.length && msg.familyId) {
+    const fam = (await db.doc(`families/${msg.familyId}`).get()).data();
+    msg.to = fam?.guardianEmails ?? [];
+    await ref.update({ to: msg.to });
+  }
+  if (!msg.to?.length) { await ref.update({ status: 'failed', error: 'No recipients' }); return; }
+
+  try {
+    const override = (await db.doc(`emailTemplates/${msg.template}`).get()).data() ?? {};
+    const tpl = { ...TEMPLATES[msg.template], ...override };
+    const isAid = msg.stream === 'aid';
+    const replyTo = isAid ? BRAND.aidEmail : BRAND.admissionsEmail;
+    const subject = fill(tpl.subject, msg.vars);
+    const body = fill(tpl.body, msg.vars);
+    const message = {
+      to: msg.to,
+      from: isAid ? `Wildewood Financial Aid <${BRAND.aidEmail}>` : `Wildewood Admissions <${BRAND.admissionsEmail}>`,
+      replyTo, subject, text: bodyToText(body), html: wrapHtml(bodyToHtml(body), { replyTo }),
+    };
+    const result = await deliver(message, {
+      enabled: settings.emailSendingEnabled === true && !IS_EMULATOR,
+      provider: settings.emailProvider,
+      apiKey: settings.emailProvider ? EMAIL_API_KEY.value() : null,
+    });
+    await db.collection('emailLog').add({
+      queueId: ref.id, template: msg.template, stream: msg.stream, to: msg.to, subject,
+      html: message.html, status: result.status, providerId: result.providerId,
+      applicantId: msg.applicantId ?? null, at: FieldValue.serverTimestamp(),
+    });
+    await ref.update({ status: result.status, sentAt: FieldValue.serverTimestamp() });
+  } catch (err) {
+    console.error('email send failed', ref.id, err);
+    await ref.update({ status: 'failed', error: String(err.message || err) });
+  }
+}
+
+export const onEmailQueued = onDocumentWritten(
+  { document: 'emailQueue/{id}', secrets: [EMAIL_API_KEY] },
+  async (event) => {
+    const after = event.data.after.exists ? event.data.after.data() : null;
+    if (after && ['queued', 'approved'].includes(after.status)) await sendQueued(event.data.after.ref);
+  },
+);
+
+// Picks up anything held back by quiet hours.
+export const sendHeldEmail = onSchedule(
+  { schedule: 'every 15 minutes', timeZone: 'America/New_York', secrets: [EMAIL_API_KEY] },
+  async () => {
+    const snap = await db.collection('emailQueue').where('status', 'in', ['queued', 'approved']).limit(100).get();
+    for (const doc of snap.docs) await sendQueued(doc.ref);
+  },
+);
+
+// ---------------------------------------------------------------- daily digest
+
+export const dailyDigest = onSchedule(
+  { schedule: '30 7 * * 1-5', timeZone: 'America/New_York' },
+  async () => {
+    const settings = await getSettings();
+    const applicants = (await db.collection('applicants').where('archived', '==', false).get())
+      .docs.map((d) => ({ id: d.id, ...d.data() }));
+    const uploads = (await db.collection('documents').where('reviewStatus', '==', 'received').get())
+      .docs.map((d) => d.data());
+    const items = needsAttention(applicants, uploads, settings);
+    if (!items.length) return;
+
+    const staff = await db.collection('staff').where('active', '==', true).get();
+    for (const s of staff.docs) {
+      const st = s.data();
+      if (!st.roles?.some((r) => ['admin', 'admissionsComms'].includes(r))) continue;
+      await enqueue('dailyDigest', {
+        id: `digest_${isoDay()}_${s.id}`, to: [s.id],
+        vars: {
+          staffFirst: (st.name || '').split(' ')[0] || 'there', count: items.length,
+          digestList: items.slice(0, 40).map((i) => `- ${i.label}`).join('\n'), trackerUrl: settings.trackerUrl,
+        },
+      });
+    }
+  },
+);
+
+// ---------------------------------------------------------------- aid document viewer
+
+// Must match aidEligibleDecision() in firestore.rules.
+const AID_ELIGIBLE = ['admitted', 'admittedWithAid'];
+
+/**
+ * The only way staff can see an aid document's bytes. Checks the need-blind
+ * gate, requires a second factor, logs the view, and returns the bytes for
+ * in-browser display (no shareable URL is ever created).
+ */
+export const openAidDocument = onCall({ maxInstances: 2 }, async (req) => {
+  const token = req.auth?.token;
+  if (!token?.email || !token.email_verified) throw new HttpsError('unauthenticated', 'Sign in first.');
+  if (!token.firebase?.sign_in_second_factor) throw new HttpsError('permission-denied', '2-step verification is required for aid documents.');
+
+  const email = token.email.toLowerCase();
+  const staff = (await db.doc(`staff/${email}`).get()).data();
+  const active = staff?.active && (!staff.accessEndsAt || staff.accessEndsAt.toMillis() > Date.now());
+  if (!active) throw new HttpsError('permission-denied', 'No access.');
+
+  const aidDocId = String(req.data?.aidDocId || '');
+  const meta = (await db.doc(`aidDocuments/${aidDocId}`).get()).data();
+  if (!meta) throw new HttpsError('not-found', 'Document not found.');
+
+  let allowed = staff.roles.includes('admin');
+  if (!allowed && staff.roles.includes('aidCommittee')) {
+    const settings = await getSettings();
+    const decision = (await db.doc(`admissionDecisions/${meta.applicantId}`).get()).data();
+    allowed = settings.admissionLocked === true && AID_ELIGIBLE.includes(decision?.final);
+  }
+  if (!allowed) throw new HttpsError('permission-denied', 'This aid file is not open to you.');
+
+  const entry = { by: email, aidDocId, applicantId: meta.applicantId, action: 'view', at: FieldValue.serverTimestamp() };
+  await db.collection('accessLog').add(entry);
+  await db.collection('aidActivity').add({ ...entry, type: 'aidDocumentViewed' });
+
+  const [bytes] = await getStorage().bucket().file(meta.storagePath).download();
+  return { contentType: meta.contentType || 'application/pdf', fileName: meta.fileName || 'document', base64: bytes.toString('base64') };
+});

@@ -81,7 +81,8 @@ service cloud.firestore {
     // ================= collections =================
 
     match /staff/{staffEmail} {
-      allow read: if (verified() && staffEmail == email()) || isAdmin();
+      // Any active staff member can see the staff directory (for assigning work).
+      allow read: if (verified() && staffEmail == email()) || isStaff();
       allow create, delete: if isAdmin();
       // Members can record their own guideline acknowledgment / last login.
       allow update: if isAdmin()
@@ -127,9 +128,8 @@ service cloud.firestore {
     match /documents/{docId} {
       function famCats() { return ['transcript', 'iep', 'other']; }
       function staffRead(d) {
-        return (d.category == 'iep'
-                  && hasAnyRole(['admin', 'admissionsComms', 'headOfSchool', 'learningSupport']))
-          || (d.category != 'iep' && isComms())
+        return isComms()
+          || (d.category == 'iep' && hasAnyRole(['headOfSchool', 'learningSupport']))
           || (d.category in ['application', 'transcript', 'recommendation']
                 && staffCanSeeApplicant(applicantData(d.applicantId)));
       }

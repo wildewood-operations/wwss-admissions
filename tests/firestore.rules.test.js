@@ -242,3 +242,31 @@ describe('Activity log is append-only', () => {
   it('nobody deletes from the log', () => assertFails(deleteDoc(doc(db(P.shay), 'activity/act1'))));
   it('families cannot read the log', () => assertFails(getDoc(doc(db(P.parentA), 'activity/act1'))));
 });
+
+describe('Queries the app makes', () => {
+  beforeEach(async () => { await env.clearFirestore(); await seed(env); });
+
+  it("family lists its own documents (recommendations excluded)", () =>
+    assertSucceeds(getDocs(query(collection(db(P.parentA), 'documents'),
+      where('familyId', '==', 'famA'), where('category', 'in', ['application', 'transcript', 'iep', 'other'])))));
+  it('family lists its family-visible messages', () =>
+    assertSucceeds(getDocs(query(collection(db(P.parentA), 'notes'),
+      where('familyId', '==', 'famA'), where('visibility', '==', 'family')))));
+  it('family finds its family record by email', () =>
+    assertSucceeds(getDocs(query(collection(db(P.parentA), 'families'), where('guardianEmails', 'array-contains', P.parentA)))));
+  it("Josh lists an applicant's documents, notes and activity", async () => {
+    await assertSucceeds(getDocs(query(collection(db(P.josh), 'documents'), where('applicantId', '==', 'appA'))));
+    await assertSucceeds(getDocs(query(collection(db(P.josh), 'notes'), where('applicantId', '==', 'appA'))));
+    await assertSucceeds(getDocs(query(collection(db(P.josh), 'activity'), where('applicantId', '==', 'appA'))));
+  });
+  it('Josh reads the staff directory; families cannot', async () => {
+    await assertSucceeds(getDocs(collection(db(P.josh), 'staff')));
+    await assertFails(getDocs(collection(db(P.parentA), 'staff')));
+  });
+  it('Josh lists uploads waiting for review', () =>
+    assertSucceeds(getDocs(query(collection(db(P.josh), 'documents'), where('reviewStatus', '==', 'received')))));
+  it('Josh lists admissions email but must filter out aid', async () => {
+    await assertSucceeds(getDocs(query(collection(db(P.josh), 'emailQueue'), where('stream', 'in', ['admissions', 'internal']))));
+    await assertFails(getDocs(collection(db(P.josh), 'emailQueue')));
+  });
+});
