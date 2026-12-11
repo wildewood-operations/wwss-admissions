@@ -18,7 +18,7 @@ describe('CSV import', () => {
       + 'Morgan,Rivera,MORGAN@example.com,555-0100,Avery Rivera,9th,Yes\n'
       + 'Sam,Okafor,sam@example.com,,Riley Okafor,11,no\n';
     const [a, b] = mod.mapRows(mod.parseCsv(csv));
-    assert.deepEqual(a, { guardianName: 'Morgan Rivera', email: 'morgan@example.com', phone: '555-0100', studentFirst: 'Avery', studentLast: 'Rivera', grade: 9, attendedOpenHouse: true });
+    assert.deepEqual(a, { guardianName: 'Morgan Rivera', email: 'morgan@example.com', phone: '555-0100', studentFirst: 'Avery', studentLast: 'Rivera', grade: 9, attendedOpenHouse: true, notes: '' });
     assert.equal(b.attendedOpenHouse, false);
     assert.equal(b.grade, 11);
   });
@@ -26,5 +26,17 @@ describe('CSV import', () => {
     const [a] = mod.mapRows(mod.parseCsv('Parent Name,Email\nPat Lee,pat@example.com\n'));
     assert.equal(a.guardianName, 'Pat Lee');
     assert.equal(a.attendedOpenHouse, null);
+  });
+  it('reads an RSVP export: parent names, notes and party size kept, attendance left unknown', () => {
+    const csv = '"First name","Last name","Email","Entering grade (Fall 2027)","RSVP party size","RSVP notes","Latest RSVP date"\n'
+      + '"Robin","Fakename-Example","Robin.F@Example.com","10","2","She would be repeating 10th grade","2026-12-01"\n'
+      + '"Lee","Sample","lee@example.com","9","","","2026-11-03"\n\n';
+    const [a, b] = mod.mapRows(mod.parseCsv(csv));
+    assert.equal(a.guardianName, 'Robin Fakename-Example');
+    assert.equal(a.email, 'robin.f@example.com');
+    assert.equal(a.grade, 10);
+    assert.equal(a.attendedOpenHouse, null);
+    assert.equal(a.notes, 'She would be repeating 10th grade · RSVP for 2');
+    assert.equal(b.notes, '');
   });
 });

@@ -13,7 +13,7 @@ import { fmtDate } from './shared/dates.js';
 
 const SOURCES = { openHouse: 'Open house', website: 'Website', email: 'Email / phone', referral: 'Referral', tutoringFamily: 'Wildewood tutoring family', other: 'Other' };
 const STATUS = { open: 'Not yet applied', applied: 'Applied', notInterested: 'Not interested' };
-const view = { filter: 'open', q: '', showAdd: false, importRows: null, importSource: 'openHouse' };
+const view = { filter: 'open', q: '', showAdd: false, importRows: null, importSource: 'openHouse', importAllAttended: false };
 let inquiries = [];
 let unsub = null;
 
@@ -79,7 +79,8 @@ function draw(root) {
         <td><b>${esc(q.guardianName || '—')}</b>${q.notes ? `<div class="small muted">${esc(q.notes)}</div>` : ''}</td>
         <td>${esc([q.studentFirst, q.studentLast].filter(Boolean).join(' ') || '—')}${q.grade ? `<div class="small muted">Grade ${esc(q.grade)}</div>` : ''}</td>
         <td class="small">${esc(q.email)}${q.phone ? `<br>${esc(q.phone)}` : ''}</td>
-        <td class="small">${esc(SOURCES[q.source] ?? q.source ?? '')}${q.attendedOpenHouse ? '<br><span class="badge ok">attended open house</span>' : ''}</td>
+        <td class="small">${esc(SOURCES[q.source] ?? q.source ?? '')}${q.attendedOpenHouse ? '<br><span class="badge ok">attended open house</span>' : ''}
+          ${q.source === 'openHouse' && q.status !== 'applied' ? `<br><button class="btn link small" data-attended="${q.id}">${q.attendedOpenHouse ? 'Didn\'t come' : 'Mark as attended'}</button>` : ''}</td>
         <td><span class="badge ${q.status === 'applied' ? 'ok' : q.status === 'notInterested' ? '' : 'warn'}">${esc(STATUS[q.status])}</span>
           ${q.noReminders ? '<div class="small muted">no reminders</div>' : ''}</td>
         <td class="small" style="white-space:nowrap">
@@ -122,10 +123,13 @@ function importPreview() {
     <h3>Import preview</h3>
     <p class="small">${fresh.length} new familie(s) to add.${dupes ? ` ${dupes} already on the list (skipped).` : ''}${noEmail ? ` ${noEmail} row(s) without an email (skipped).` : ''}</p>
     <label class="small">These families came from <select id="i-imp-source" style="width:auto">${Object.entries(SOURCES).map(([k, v]) => `<option value="${k}" ${view.importSource === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-    <table class="board small" style="margin:10px 0"><thead><tr><th>Parent</th><th>Email</th><th>Phone</th><th>Student</th><th>Grade</th><th>Attended</th></tr></thead><tbody>
-      ${fresh.slice(0, 8).map((r) => `<tr><td>${esc(r.guardianName)}</td><td>${esc(r.email)}</td><td>${esc(r.phone)}</td><td>${esc([r.studentFirst, r.studentLast].filter(Boolean).join(' '))}</td><td>${esc(r.grade)}</td><td>${r.attendedOpenHouse === null ? '?' : r.attendedOpenHouse ? 'yes' : 'no'}</td></tr>`).join('')}
+    <table class="board small" style="margin:10px 0"><thead><tr><th>Parent</th><th>Email</th><th>Phone</th><th>Student</th><th>Grade</th><th>Attended</th><th>Notes</th></tr></thead><tbody>
+      ${fresh.slice(0, 8).map((r) => `<tr><td>${esc(r.guardianName)}</td><td>${esc(r.email)}</td><td>${esc(r.phone)}</td><td>${esc([r.studentFirst, r.studentLast].filter(Boolean).join(' '))}</td><td>${esc(r.grade)}</td><td>${r.attendedOpenHouse === null ? (view.importAllAttended ? 'yes' : '?') : r.attendedOpenHouse ? 'yes' : 'no'}</td><td>${esc(r.notes)}</td></tr>`).join('')}
     </tbody></table>${fresh.length > 8 ? `<p class="small muted">…and ${fresh.length - 8} more.</p>` : ''}
-    <p class="small muted">Check that names and emails landed in the right columns. If the spreadsheet has no "attended" column, everyone from an open house list is marked as attended.</p>
+    ${rows.some((r) => r.attendedOpenHouse !== null) ? '<p class="small muted">Attendance is taken from the spreadsheet\'s "attended" column.</p>'
+      : `<label class="check small"><input type="checkbox" id="i-imp-all" ${view.importAllAttended ? 'checked' : ''}> Everyone on this list came to the open house</label>
+         <p class="small muted">Leave this unticked for an RSVP list. You can tick off who actually came afterwards, one family at a time.</p>`}
+    <p class="small muted">Check that names and emails landed in the right columns.</p>
     <button class="btn primary" id="i-imp-go" ${fresh.length ? '' : 'disabled'}>Add ${fresh.length} familie(s)</button>
     <button class="btn" id="i-imp-cancel">Cancel</button></div>`;
 }
@@ -160,6 +164,7 @@ function wire(root) {
     draw(root);
   };
   $('#i-imp-source', root)?.addEventListener('change', (e) => { view.importSource = e.target.value; });
+  $('#i-imp-all', root)?.addEventListener('change', (e) => { view.importAllAttended = e.target.checked; draw(root); });
   $('#i-imp-cancel', root)?.addEventListener('click', () => { view.importRows = null; draw(root); });
   $('#i-imp-go', root)?.addEventListener('click', async () => {
     const known = new Set(inquiries.map((q) => normEmail(q.email)));
@@ -169,14 +174,15 @@ function wire(root) {
       const batch = writeBatch(db);
       for (const r of fresh.slice(i, i + 400)) {
         batch.set(doc(collection(db, 'inquiries')), {
-          ...r, attendedOpenHouse: r.attendedOpenHouse ?? view.importSource === 'openHouse',
-          source: view.importSource, status: 'open', noReminders: false, notes: '',
+          ...r, attendedOpenHouse: r.attendedOpenHouse ?? view.importAllAttended,
+          source: view.importSource, status: 'open', noReminders: false,
           createdAt: serverTimestamp(), createdBy: state.email, importedAt: serverTimestamp(),
         });
       }
       await batch.commit();
     }
     view.importRows = null;
+    view.importAllAttended = false;
     toast(`Added ${fresh.length} familie(s)`);
   });
 
@@ -191,6 +197,10 @@ function wire(root) {
   $$('[data-status]', root).forEach((b) => b.onclick = () => {
     const [id, status] = b.dataset.status.split(':');
     updateDoc(doc(db, 'inquiries', id), { status, updatedAt: serverTimestamp(), updatedBy: state.email });
+  });
+  $$('[data-attended]', root).forEach((b) => b.onclick = () => {
+    const q = inquiries.find((x) => x.id === b.dataset.attended);
+    updateDoc(doc(db, 'inquiries', q.id), { attendedOpenHouse: !q.attendedOpenHouse, updatedAt: serverTimestamp(), updatedBy: state.email });
   });
   $$('[data-noremind]', root).forEach((b) => b.onclick = () => {
     const q = inquiries.find((x) => x.id === b.dataset.noremind);
@@ -237,6 +247,8 @@ export function mapRows(rows) {
     phone: find(/phone|mobile|cell/),
     grade: find(/grade/),
     attended: find(/attend|came|present|checked.?in/),
+    notes: find(/note|comment|question/),
+    party: find(/party|guests|how many|number of/),
     studentFirst: find(/(student|child).*first|first.*(student|child)/),
     studentLast: find(/(student|child).*last|last.*(student|child)/),
     studentFull: find(/^(student|child)('?s)?( name)?$/),
@@ -257,6 +269,7 @@ export function mapRows(rows) {
       studentLast: get(r, col.studentLast) || (col.studentFull >= 0 ? studentFull.slice(1).join(' ') : ''),
       grade: grade ? Number(grade) : null,
       attendedOpenHouse: col.attended >= 0 ? yes(get(r, col.attended)) : null,
+      notes: [get(r, col.notes), get(r, col.party) ? `RSVP for ${get(r, col.party)}` : ''].filter(Boolean).join(' · '),
     };
   });
 }
