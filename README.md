@@ -22,7 +22,7 @@ npm install
 cd functions; npm install; cd ..
 ```
 
-Terminal 1, the emulators (Auth, Firestore, Storage, Functions):
+Terminal 1, the emulators (Auth, Firestore, Storage, Functions). Your test data is saved to `emulator-data/` when you stop them with Ctrl+C, and loaded again next time:
 
 ```powershell
 npm run emulators
@@ -49,7 +49,7 @@ npm run dev
 npm test
 ```
 
-This runs the security rules against the emulator (family isolation, role scoping, every need-blind rule, veto and lock), plus the completeness unit tests. CI runs the same tests on every push.
+This runs on its own separate emulators and temp folder, so it never touches the data you are clicking around in. It runs the security rules against the emulator (family isolation, role scoping, every need-blind rule, veto and lock), plus the completeness unit tests. CI runs the same tests on every push.
 
 ## Security model (read before changing rules)
 
@@ -89,7 +89,27 @@ Quiet hours (8 pm to 7 am Eastern) hold family email. A scheduled job sends it i
    ```
 5. Create the first admin. In the Firebase console, add a document `staff/{your email}` with `roles: ["admin"]`, `active: true`, `email`, `name`. After that, add everyone else from **Admin**.
 6. In **Admin**, set the portal and tracker URLs to the live addresses.
-7. GitHub: Settings > Pages > Source: **GitHub Actions**. Pushing to `main` tests and deploys `web/`.
+7. **Let the browser open files securely.** Staff view documents through the security rules (no shareable links), which needs a CORS setting on the storage bucket, once. Put the live site's address in a file `cors.json`:
+
+   ```json
+   [{ "origin": ["https://YOUR-PAGES-ADDRESS"], "method": ["GET"], "maxAgeSeconds": 3600 }]
+   ```
+
+   Then run:
+
+   ```powershell
+   gcloud storage buckets update gs://YOUR-BUCKET --cors-file=cors.json
+   ```
+8. **Backups:** turn on Firestore point-in-time recovery (Firestore > Disaster recovery). It keeps a rolling 7 days and costs pennies at this size.
+9. **2-step verification:** in Authentication > Settings, upgrade to Identity Platform (free under 50,000 monthly users) and enable multi-factor with **TOTP** (Google Authenticator or any authenticator app). Don't enable SMS: it's charged per text, and TOTP is free.
+10. GitHub: Settings > Pages > Source: **GitHub Actions**. Pushing to `main` tests and deploys `web/`.
+
+## End of cycle (this portal is temporary, Jan to May 2027)
+
+After enrollment closes and any aid appeal window ends:
+
+1. Export what the school keeps: enrolled students (for Canopy), the final decisions, and aid award amounts.
+2. Delete the Firebase project. That deletes every document, upload, backup and account in one step, which is the simplest way to meet the WISP retention rules.
 
 ## Rolling over to next cycle
 

@@ -11,3 +11,4 @@ functions/.runtimeconfig.json
 service-account*.json
 emulator-data/
 web/js/shared/
+.emulator-tmp/

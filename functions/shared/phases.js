@@ -95,6 +95,11 @@ export const ENROLLMENT = {
   enrolled: 'Enrolled', declined: 'Declined', deferred: 'Deferred', noResponse: 'No response',
 };
 
+/** Normalized name for duplicate checks: "O'Brien-Smith " and "obrien smith" match. */
+export function nameKey(s) {
+  return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+}
+
 export function cohortFor(grade) {
   return Number(grade) <= 10 ? '9-10' : '11-12';
 }

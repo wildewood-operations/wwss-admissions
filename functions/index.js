@@ -258,13 +258,20 @@ export const dailyDigest = onSchedule(
       .docs.map((d) => ({ id: d.id, ...d.data() }));
     const uploads = (await db.collection('documents').where('reviewStatus', '==', 'received').get())
       .docs.map((d) => d.data());
-    const items = needsAttention(applicants, uploads, settings);
-    if (!items.length) return;
+    const baseItems = needsAttention(applicants, uploads, settings);
+
+    // Emails that failed to send. Aid failures go only to the admin (spec 5.1).
+    const failed = (await db.collection('emailQueue').where('status', '==', 'failed').get()).docs.map((d) => d.data());
+    const failedLine = (list) => (list.length
+      ? [{ label: `${list.length} email(s) failed to send. Open Email in the tracker to see why and retry.` }] : []);
 
     const staff = await db.collection('staff').where('active', '==', true).get();
     for (const s of staff.docs) {
       const st = s.data();
       if (!st.roles?.some((r) => ['admin', 'admissionsComms'].includes(r))) continue;
+      const mine = st.roles.includes('admin') ? failed : failed.filter((m) => m.stream !== 'aid');
+      const items = [...failedLine(mine), ...baseItems];
+      if (!items.length) continue;
       await enqueue('dailyDigest', {
         id: `digest_${isoDay()}_${s.id}`, to: [s.id],
         vars: {

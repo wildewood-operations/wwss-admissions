@@ -7,6 +7,7 @@ import { renderIntake } from './staff-intake.js';
 import { renderAttention } from './staff-attention.js';
 import { renderEmail } from './staff-email.js';
 import { renderAdmin } from './staff-admin.js';
+import { startIdleTimer } from './idle.js';
 
 initTheme();
 
@@ -79,6 +80,15 @@ async function start(user) {
   updateDoc(doc(db, 'staff', state.email), { lastLoginAt: serverTimestamp() }).catch(() => {});
   subscribe();
   route();
+
+  // Auto sign-out after inactivity (default 30 minutes; Admin can change it).
+  const cycle = (await getDoc(doc(db, 'settings/cycle')).catch(() => null))?.data() ?? {};
+  state.stopIdle?.();
+  state.stopIdle = startIdleTimer({
+    minutes: Number(cycle.staffIdleMinutes) || 30,
+    onWarn: (on) => (on ? toast('You\'ll be signed out in a minute because of inactivity. Move the mouse to stay signed in.', 60000) : toast('Still signed in', 1500)),
+    onTimeout: () => { sessionStorage.setItem('wwssTimedOut', '1'); logOut(); },
+  });
 }
 
 $('#theme').onclick = toggleTheme;
@@ -88,6 +98,7 @@ completeLinkSignIn().catch((e) => toast(`Sign-in link problem: ${e.message}`, 60
 watchAuth((user) => {
   if (user) { start(user); return; }
   state.me = null;
+  state.stopIdle?.();
   state.listeners.forEach((u) => u());
   $('#topbar').classList.add('hidden');
   $('#chips').classList.add('hidden');
@@ -96,4 +107,8 @@ watchAuth((user) => {
     intro: 'Staff and committee members sign in with a one-time link sent to their email.',
     sendLink, emulatorLinkFor,
   });
+  if (sessionStorage.getItem('wwssTimedOut')) {
+    sessionStorage.removeItem('wwssTimedOut');
+    $('.signin h2', root).insertAdjacentHTML('afterend', '<p class="badge warn" style="display:block;padding:8px 10px">You were signed out after a period of inactivity, to protect applicant information. Request a new link to continue.</p>');
+  }
 });

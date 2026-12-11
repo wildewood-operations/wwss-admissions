@@ -11,7 +11,7 @@ import { ref, uploadBytes } from 'firebase/storage';
 import { db, storage } from './fb.js';
 import { $, esc, toast } from './dom.js';
 import { state } from './staff.js';
-import { SECTION_STEPS, cohortFor } from './shared/phases.js';
+import { SECTION_STEPS, cohortFor, nameKey } from './shared/phases.js';
 import { isoDay } from './shared/dates.js';
 
 const guardianFields = (n, required) => `
@@ -82,11 +82,17 @@ function readForm(f) {
   };
 }
 
-/** Duplicate check: same student name + birthday, or a guardian email we already know. */
+/**
+ * Duplicate check: same student name, ignoring case, accents, spaces and punctuation
+ * (also matching the preferred name). Same birthday = likely duplicate; a different
+ * birthday is still flagged because it may be a typo. Plus any guardian email we know.
+ */
 async function findDuplicates(d) {
-  const sameName = await getDocs(query(collection(db, 'applicants'), where('lastName', '==', d.last)));
+  const sameName = await getDocs(query(collection(db, 'applicants'), where('lastNameKey', '==', nameKey(d.last))));
+  const first = nameKey(d.first);
   const students = sameName.docs.map((x) => ({ id: x.id, ...x.data() }))
-    .filter((a) => a.firstName?.toLowerCase() === d.first.toLowerCase() && a.birthday === d.birthday);
+    .filter((a) => [nameKey(a.firstName), nameKey(a.preferredName)].includes(first)
+      || (d.preferred && nameKey(a.firstName) === nameKey(d.preferred)));
   const emails = d.guardians.map((g) => g.email);
   const fams = emails.length
     ? (await getDocs(query(collection(db, 'families'), where('guardianEmails', 'array-contains-any', emails)))).docs.map((x) => ({ id: x.id, ...x.data() }))
@@ -105,7 +111,13 @@ async function onSubmit(e) {
   btn.disabled = true;
   try {
     const { students, fams } = await findDuplicates(d);
-    if (students.length && !confirm(`${d.first} ${d.last} with this birthday is already on the board. Save a second record anyway?`)) { btn.disabled = false; return; }
+    if (students.length) {
+      const s = students[0];
+      const msg = s.birthday === d.birthday
+        ? `${s.firstName} ${s.lastName} (same birthday) is already on the board. Save a second record anyway?`
+        : `${s.firstName} ${s.lastName} is already on the board with a different birthday (${s.birthday} vs ${d.birthday}). It may be a typo. Save a second record anyway?`;
+      if (!confirm(msg)) { btn.disabled = false; return; }
+    }
     let familyId = null;
     if (fams.length) {
       const names = fams.map((x) => (x.guardians ?? []).map((g) => g.name).join(' & ')).join('; ');
@@ -129,7 +141,7 @@ async function onSubmit(e) {
     const step = (ok) => ({ status: ok ? 'done' : 'notStarted', at: serverTimestamp(), by: state.email });
     const now = serverTimestamp();
     await setDoc(appRef, {
-      familyId, firstName: d.first, lastName: d.last, preferredName: d.preferred || null, birthday: d.birthday,
+      familyId, firstName: d.first, lastName: d.last, lastNameKey: nameKey(d.last), preferredName: d.preferred || null, birthday: d.birthday,
       gradeApplyingFor: d.grade, cohort: cohortFor(d.grade), currentSchool: d.school, priorSchools: [],
       iepOr504Shared: false, receivedVia: d.via, receivedAt: Timestamp.fromDate(new Date(`${d.receivedOn}T12:00:00`)),
       loggedBy: state.email,

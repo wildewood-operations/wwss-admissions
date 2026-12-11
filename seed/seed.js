@@ -54,6 +54,7 @@ async function applicant(id, data) {
     enrollment: { status: null }, assignedStaffIds: ['josh@example.org'], nextAction: '', tags: [],
     conflictEmails: [], archived: false, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
     ...data,
+    lastNameKey: String(data.lastName).toLowerCase().replace(/[^a-z]/g, ''),
   });
 }
 const times = [ts('2027-02-08T16:00:00-05:00'), ts('2027-02-10T16:00:00-05:00'), ts('2027-02-12T10:00:00-05:00')];

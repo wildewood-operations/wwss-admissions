@@ -41,6 +41,10 @@ export async function renderEmail(root) {
     await updateDoc(doc(db, 'emailQueue', b.dataset.approve), { status: 'approved', approvedBy: state.email, approvedAt: serverTimestamp() });
     toast('Approved'); renderEmail(root);
   });
+  $$('[data-retry]', root).forEach((b) => b.onclick = async () => {
+    await updateDoc(doc(db, 'emailQueue', b.dataset.retry), { status: 'queued', error: null, retriedBy: state.email });
+    toast('Retrying'); setTimeout(() => renderEmail(root), 2500);
+  });
   $$('[data-cancel]', root).forEach((b) => b.onclick = async () => {
     if (!confirm('Cancel this email?')) return;
     await updateDoc(doc(db, 'emailQueue', b.dataset.cancel), { status: 'cancelled', cancelledBy: state.email });
@@ -61,6 +65,6 @@ function table(rows, approvable) {
   return `<table class="board"><thead><tr><th>Created</th><th>Template</th><th>To</th><th>Status</th><th></th></tr></thead><tbody>
     ${rows.map((m) => `<tr><td class="small">${esc(fmtDateTime(m.createdAt))}</td><td>${esc(m.template)}</td>
       <td class="small">${esc((m.to ?? []).join(', '))}</td><td><span class="badge">${esc(m.status)}</span>${m.error ? `<div class="small muted">${esc(m.error)}</div>` : ''}</td>
-      <td>${approvable ? `<button class="btn small primary" data-approve="${m.id}">Approve</button>` : ''}
+      <td>${approvable ? `<button class="btn small primary" data-approve="${m.id}">Approve</button>` : ''}${m.status === 'failed' ? `<button class="btn small primary" data-retry="${m.id}">Retry</button>` : ''}
         <button class="btn small" data-cancel="${m.id}">Cancel</button></td></tr>`).join('')}</tbody></table>`;
 }

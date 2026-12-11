@@ -30,6 +30,7 @@ export function renderAdmin(root) {
       </div><div class="row">
         <label class="field"><span>Family portal URL</span><input type="text" name="portalUrl" value="${esc(s.portalUrl ?? '')}"></label>
         <label class="field"><span>Staff tracker URL</span><input type="text" name="trackerUrl" value="${esc(s.trackerUrl ?? '')}"></label>
+        <label class="field" style="flex:0 1 170px"><span>Staff auto sign-out (minutes idle)</span><input type="text" inputmode="numeric" name="staffIdleMinutes" value="${esc(s.staffIdleMinutes ?? 30)}"></label>
         <label class="field"><span>Admissions inbox (upload alerts)</span><input type="email" name="admissionsInbox" value="${esc(s.admissionsInbox ?? 'admissions@wildewoodschool.org')}"></label>
       </div>
       <label class="check"><input type="checkbox" name="recsEnabled" ${s.recsEnabled ? 'checked' : ''}> Require recommendations in Round 2 (off: not advertised this cycle)</label>
@@ -62,6 +63,7 @@ export function renderAdmin(root) {
     const f = e.target;
     const data = {};
     for (const k of ['appDeadline', 'round2Deadline', 'aidDeadline', 'lockTargetDate', 'portalUrl', 'trackerUrl', 'admissionsInbox']) data[k] = f.elements[k].value.trim();
+    data.staffIdleMinutes = Math.min(240, Math.max(5, Number(f.elements.staffIdleMinutes.value) || 30));
     data.recsEnabled = f.elements.recsEnabled.checked;
     data.emailSendingEnabled = f.elements.emailSendingEnabled.checked;
     if (data.emailSendingEnabled && !s.emailSendingEnabled

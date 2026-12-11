@@ -1,7 +1,7 @@
 // Completeness badges and the family's "What we still need" list (spec section 5).
 // Pure functions: no Firebase imports, so they run in the browser, in Cloud
 // Functions, and in plain unit tests.
-import { SECTION_STEPS, isDone } from './phases.js';
+import { SECTION_STEPS, isDone, nameKey } from './phases.js';
 
 /**
  * Round 1 complete = application received with all five sections and the
@@ -65,5 +65,6 @@ export function deriveApplicantFields(applicant, settings = {}) {
     round1Complete: computeRound1Complete(applicant),
     fileComplete: computeFileComplete(applicant, settings),
     missingItems: missing.map((m) => m.key),
+    lastNameKey: nameKey(applicant.lastName),
   };
 }

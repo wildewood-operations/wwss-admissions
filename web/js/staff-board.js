@@ -3,7 +3,7 @@
 import {
   doc, updateDoc, addDoc, collection, query, where, onSnapshot, orderBy, serverTimestamp, deleteField, Timestamp,
 } from 'firebase/firestore';
-import { ref, getDownloadURL } from 'firebase/storage';
+import { ref, getBlob } from 'firebase/storage';
 import { db, storage } from './fb.js';
 import { $, $$, esc, toast } from './dom.js';
 import { state, rerender } from './staff.js';
@@ -286,7 +286,9 @@ function detailHtml(a) {
       <section><h3>Documents</h3>${sub.docs.length ? `<ul class="small">${sub.docs.map((d) => `<li>
         <button class="btn link" data-open="${esc(d.storagePath ?? '')}">${esc(d.category)}: ${esc(d.fileName ?? 'file')}</button>
         <span class="muted">${esc(ts(d.at))} · ${esc(d.reviewStatus ?? '')}</span>
-        ${ed && d.reviewStatus === 'received' ? `<button class="btn link" data-review="${d.id}">mark reviewed</button>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">None yet.</p>'}</section>
+        ${ed && d.reviewStatus === 'received' ? `<button class="btn link" data-review="${d.id}">mark reviewed</button>` : ''}
+        ${ed && d.reviewStatus !== 'needsChanges' && d.category !== 'application' ? `<button class="btn link" data-needs="${d.id}">needs changes</button>` : ''}
+        ${d.reviewStatus === 'needsChanges' && d.reviewNote ? `<div class="small muted">Sent back: ${esc(d.reviewNote)}</div>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">None yet.</p>'}</section>
       ${ed ? `<section><h3>Notes</h3>
         ${sub.notes.sort((x, y) => (y.at?.seconds ?? 0) - (x.at?.seconds ?? 0)).map((n) => `<div class="note ${n.visibility}">
           ${esc(n.body)}<div class="small muted">${esc(n.authorEmail)} · ${esc(ts(n.at))} · ${n.visibility === 'family' ? 'visible to family' : 'internal'}</div></div>`).join('')}
@@ -300,11 +302,54 @@ function detailHtml(a) {
 
 function wireDetail(a) {
   if (!a) return;
+  // Files are fetched through the security rules on every view and shown from
+  // memory (a blob: URL that only works in this browser tab and dies with it).
+  // No permanent, shareable download link is ever created.
   $$('[data-open]').forEach((b) => b.onclick = async () => {
-    try { window.open(await getDownloadURL(ref(storage, b.dataset.open)), '_blank', 'noopener'); }
-    catch (e) { toast(`Can't open: ${e.message}`); }
+    const win = window.open('', '_blank'); // open now, before the await, so popup blockers allow it
+    try {
+      const blob = await getBlob(ref(storage, b.dataset.open));
+      const url = URL.createObjectURL(blob);
+      if (win) win.location.href = url; else location.assign(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      logActivity(a.id, 'documentViewed', { path: b.dataset.open.split('/').slice(-2).join('/') }).catch(() => {});
+    } catch (e) {
+      win?.close();
+      toast(`Can't open: ${e.message}`);
+    }
   });
   if (!canEdit()) return;
+  $$('[data-needs]').forEach((b) => b.onclick = async () => {
+    const d = sub.docs.find((x) => x.id === b.dataset.needs);
+    const note = prompt(`What does the family need to fix about "${d.fileName}"? This message goes to the family by email and appears in their portal.`,
+      d.category === 'transcript' ? 'The transcript is hard to read. Could you upload a clearer photo or a PDF?' : '');
+    if (!note?.trim()) return;
+    const label = { transcript: 'transcript', iep: 'IEP / 504 document', other: 'document' }[d.category] ?? 'document';
+    await updateDoc(doc(db, 'documents', d.id), {
+      reviewStatus: 'needsChanges', reviewNote: note.trim(), reviewedBy: state.email, reviewedAt: serverTimestamp(),
+    });
+    // A transcript that needs redoing goes back on the family's "What we still need" list.
+    if (d.category === 'transcript') {
+      await updateDoc(doc(db, 'applicants', a.id), {
+        'phases.round2.steps.transcripts': { status: 'notStarted', at: serverTimestamp(), by: state.email },
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await addDoc(collection(db, 'notes'), {
+      applicantId: a.id, familyId: a.familyId, visibility: 'family', authorEmail: state.email, at: serverTimestamp(),
+      body: `About your ${label} "${d.fileName}": ${note.trim()}`,
+    });
+    await addDoc(collection(db, 'emailQueue'), {
+      template: 'staffMessage', stream: 'admissions', mode: 'auto', status: 'queued', to: [],
+      vars: {
+        subject: `Please re-send ${nameOf(a)}'s ${label}`,
+        body: `Hello,\n\nThank you for uploading ${nameOf(a)}'s ${label}. ${note.trim()}\n\nYou can upload a new copy in your family portal:\n\n[Open your family portal](${state.settings.portalUrl || ''})\n\nWarmly,\nThe Wildewood Admissions Team`,
+      },
+      applicantId: a.id, familyId: a.familyId, createdBy: state.email, createdAt: serverTimestamp(),
+    });
+    await logActivity(a.id, 'documentNeedsChanges', { category: d.category, docId: d.id });
+    toast('Sent back to the family with your note');
+  });
   $$('[data-review]').forEach((b) => b.onclick = async () => {
     await updateDoc(doc(db, 'documents', b.dataset.review), { reviewStatus: 'accepted', reviewedBy: state.email, reviewedAt: serverTimestamp() });
     await logActivity(a.id, 'documentReviewed', { docId: b.dataset.review });
