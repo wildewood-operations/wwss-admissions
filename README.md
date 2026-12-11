@@ -103,7 +103,7 @@ Quiet hours (8 pm to 7 am Eastern) hold family email. A scheduled job sends it i
 8. **Backups:** turn on Firestore point-in-time recovery (Firestore > Disaster recovery). It keeps a rolling 7 days and costs pennies at this size.
 9. **2-step verification:** in Authentication > Settings, upgrade to Identity Platform (free under 50,000 monthly users) and enable multi-factor with **TOTP** (Google Authenticator or any authenticator app). Don't enable SMS: it's charged per text, and TOTP is free.
 10. **Sign in with Google:** in Authentication > Sign-in method, enable **Google** (free). Under Authentication > Settings > Authorized domains, add the live site's domain (e.g. `wildewood-operations.github.io`). Anyone can then use the Google button, but they only get in if their email is on the staff list (Admin) or is a guardian email on an application. Email links keep working for everyone else.
-10. GitHub: Settings > Pages > Source: **GitHub Actions**. Pushing to `main` tests and deploys `web/`.
+11. GitHub: Settings > Pages > Source: **GitHub Actions**. Pushing to `main` tests and deploys `web/`.
 
 ## End of cycle (this portal is temporary, Jan to May 2027)
 
