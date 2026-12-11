@@ -275,3 +275,18 @@ describe('Queries the app makes', () => {
     await assertFails(getDocs(collection(db(P.josh), 'emailQueue')));
   });
 });
+
+describe('Inquiries (interested families who have not applied)', () => {
+  beforeEach(async () => { await env.clearFirestore(); await seed(env); });
+  const inq = { email: 'lead@example.com', guardianName: 'Lead Parent', status: 'open' };
+
+  it('Josh adds and reads inquiries', async () => {
+    await assertSucceeds(setDoc(doc(db(P.josh), 'inquiries/i1'), inq));
+    await assertSucceeds(getDocs(collection(db(P.josh), 'inquiries')));
+  });
+  it('a board reviewer cannot read inquiries', () => assertFails(getDocs(collection(db(P.boardA), 'inquiries'))));
+  it('the aid committee cannot read inquiries', () => assertFails(getDocs(collection(db(P.mark, { mfa: true }), 'inquiries'))));
+  it('families cannot read inquiries', () => assertFails(getDocs(collection(db(P.parentA), 'inquiries'))));
+  it('an inquiry needs a valid status', () =>
+    assertFails(setDoc(doc(db(P.josh), 'inquiries/i2'), { ...inq, status: 'maybe' })));
+});

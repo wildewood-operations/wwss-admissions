@@ -33,6 +33,8 @@ async function getSettings() {
     recsEnabled: false,
     emailSendingEnabled: false,
     portalUrl: 'http://localhost:5173/portal.html',
+    inquiryReminderDates: ['2027-01-18', '2027-01-25', '2027-01-30'],
+    applicationUrl: '',
     trackerUrl: 'http://localhost:5173/',
     admissionsInbox: BRAND.admissionsEmail,
     ...(snap.exists ? snap.data() : {}),
@@ -142,6 +144,7 @@ export const onApplicantWritten = onDocumentWritten('applicants/{id}', async (ev
     });
   }
   await logActivity(id, 'round2Requested', { dueDate: updates.round2.dueDate });
+  await linkInquiries(id, after, family);
 });
 
 // ---------------------------------------------------------------- uploads
@@ -321,4 +324,83 @@ export const openAidDocument = onCall({ maxInstances: 2 }, async (req) => {
 
   const [bytes] = await getStorage().bucket().file(meta.storagePath).download();
   return { contentType: meta.contentType || 'application/pdf', fileName: meta.fileName || 'document', base64: bytes.toString('base64') };
+});
+
+// ---------------------------------------------------------------- inquiries
+
+/**
+ * When an application is logged, any open inquiry with one of the family's
+ * guardian emails is marked "applied" and linked, and the applicant's Inquiry
+ * phase is filled in (including open house attendance).
+ */
+async function linkInquiries(applicantId, applicant, family) {
+  const emails = (family?.guardianEmails ?? []).slice(0, 30);
+  if (!emails.length) return;
+  const snap = await db.collection('inquiries').where('email', 'in', emails).get();
+  if (snap.empty) return;
+  let attended = false;
+  for (const d of snap.docs) {
+    const q = d.data();
+    attended ||= q.attendedOpenHouse === true;
+    if (q.status === 'open' || !q.applicantId) {
+      await d.ref.update({ status: 'applied', applicantId, appliedAt: FieldValue.serverTimestamp() });
+    }
+  }
+  const step = (status) => ({ status, at: Timestamp.now(), by: 'system' });
+  await db.doc(`applicants/${applicantId}`).update({
+    'phases.inquiry.steps.received': step('done'),
+    'phases.inquiry.steps.infoSent': step('done'),
+    ...(attended ? { 'phases.inquiry.steps.openHouse': step('done') } : {}),
+    inquiryIds: snap.docs.map((d) => d.id),
+  });
+  await logActivity(applicantId, 'inquiryLinked', { count: snap.size });
+}
+
+/**
+ * Prepares "applications are due" reminder DRAFTS for every open inquiry with an
+ * email. Josh reviews and approves them in Email. One draft per family per date;
+ * running it twice on the same day creates nothing new.
+ */
+async function prepareInquiryReminders(dateKey) {
+  const settings = await getSettings();
+  const snap = await db.collection('inquiries').where('status', '==', 'open').get();
+  let created = 0;
+  for (const d of snap.docs) {
+    const q = d.data();
+    if (!q.email || q.noReminders) continue;
+    const before = (await db.doc(`emailQueue/remind_${dateKey}_${d.id}`).get()).exists;
+    await enqueue('deadlineReminder', {
+      id: `remind_${dateKey}_${d.id}`, to: [q.email],
+      vars: {
+        guardianName: q.guardianName || 'Families',
+        studentFirst: q.studentFirst || 'your student',
+        openHouseLine: q.attendedOpenHouse ? ', and for joining us at our open house' : '',
+        appDeadline: fmtDate(settings.appDeadline),
+        applicationLink: settings.applicationUrl ? `[Download the application](${settings.applicationUrl})` : '',
+      },
+    });
+    if (!before) created += 1;
+  }
+  return { created, open: snap.size };
+}
+
+// Runs every morning; acts only on the reminder dates set in Admin.
+export const inquiryReminders = onSchedule(
+  { schedule: '0 9 * * *', timeZone: 'America/New_York' },
+  async () => {
+    const settings = await getSettings();
+    const today = isoDay();
+    if ((settings.inquiryReminderDates ?? []).includes(today)) await prepareInquiryReminders(today);
+  },
+);
+
+// "Prepare reminder drafts now" button on the Inquiries page.
+export const prepareRemindersNow = onCall(async (req) => {
+  const token = req.auth?.token;
+  if (!token?.email || !token.email_verified) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const staff = (await db.doc(`staff/${token.email.toLowerCase()}`).get()).data();
+  if (!staff?.active || !staff.roles?.some((r) => ['admin', 'admissionsComms'].includes(r))) {
+    throw new HttpsError('permission-denied', 'Admissions staff only.');
+  }
+  return prepareInquiryReminders(isoDay());
 });

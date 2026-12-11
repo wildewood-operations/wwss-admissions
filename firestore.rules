@@ -287,6 +287,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Families who are interested but haven't applied (open house RSVPs, website,
+    // email). Admissions staff only; never families, reviewers or the aid committee.
+    match /inquiries/{id} {
+      allow read: if isComms();
+      allow create, update: if isComms()
+        && request.resource.data.status in ['open', 'applied', 'notInterested']
+        && request.resource.data.email is string;
+      allow delete: if isAdmin();
+    }
+
     match /recommenders/{id} {
       allow read, write: if isComms();
     }

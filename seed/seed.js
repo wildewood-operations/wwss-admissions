@@ -97,7 +97,10 @@ await db.collection('notes').add({
   body: 'Thanks for visiting! It was great to meet Q.', at: FieldValue.serverTimestamp(),
 });
 
-console.log('Seeded settings, 4 staff and 3 fake families into the emulator.');
+const { seedInquiries } = await import('./inquiries.js');
+await seedInquiries(db, FieldValue);
+
+console.log('Seeded settings, 4 staff, 3 fake families and 4 fake inquiries into the emulator.');
 console.log('Sign in at http://localhost:5173 as shay@example.org (admin) or josh@example.org.');
 console.log('Family portal: http://localhost:5173/portal.html as morgan.rivera@example.com');
 process.exit(0);

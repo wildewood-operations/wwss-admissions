@@ -72,6 +72,25 @@ Warmly,
 The Wildewood Admissions Team`,
   },
 
+  deadlineReminder: {
+    stream: 'admissions', mode: 'draft',
+    subject: 'Applications to Wildewood Secondary School are due {{appDeadline}}',
+    body: `Dear {{guardianName}},
+
+Thank you for your interest in Wildewood Secondary School{{openHouseLine}}. This is a friendly reminder that applications for our founding class are due **{{appDeadline}}**.
+
+- No application fee and no admissions testing
+- Email the completed application to ${BRAND.admissionsEmail}, or drop off a paper copy
+- After you apply, you'll get a family portal to track everything
+
+{{applicationLink}}
+
+Questions? Just reply to this email or call ${BRAND.phone}. If {{studentFirst}} has chosen another path, reply and let us know and we'll stop sending reminders.
+
+Warmly,
+The Wildewood Admissions Team`,
+  },
+
   staffMessage: {
     stream: 'admissions', mode: 'auto',
     subject: '{{subject}}',
@@ -108,8 +127,10 @@ export function bodyToHtml(body) {
   const blocks = String(body).trim().split(/\n\s*\n/);
   return blocks.map((block) => {
     const lines = block.split('\n');
-    const inline = (l) => esc(l).replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
-      (_, t, u) => `<a href="${u}" style="color:${BRAND.navy};font-weight:600">${t}</a>`);
+    const inline = (l) => esc(l)
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
+        (_, t, u) => `<a href="${u}" style="color:${BRAND.navy};font-weight:600">${t}</a>`)
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
     if (lines.every((l) => l.trim().startsWith('- '))) {
       return `<ul style="margin:0 0 16px 20px;padding:0">${lines.map((l) => `<li style="margin:4px 0">${inline(l.trim().slice(2))}</li>`).join('')}</ul>`;
     }
@@ -118,7 +139,7 @@ export function bodyToHtml(body) {
 }
 
 export function bodyToText(body) {
-  return String(body).replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1: $2');
+  return String(body).replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1: $2').replace(/\*\*(.+?)\*\*/g, '$1');
 }
 
 export function wrapHtml(innerHtml, { replyTo, logoUrl } = {}) {

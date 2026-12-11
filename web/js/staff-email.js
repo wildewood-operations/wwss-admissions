@@ -25,7 +25,7 @@ export async function renderEmail(root) {
     <h2>Email</h2>
     ${state.settings.emailSendingEnabled ? '' : '<p class="panel small"><b>Sending is off.</b> Emails are rendered and logged as "simulated" but not delivered. Shay turns sending on in Admin once the email provider is chosen and the domain is verified.</p>'}
     <h3 style="margin-top:16px">Drafts awaiting approval (${drafts.length})</h3>
-    ${drafts.length ? table(drafts, true) : '<p class="muted small">None.</p>'}
+    ${drafts.length ? `${[...new Set(drafts.map((d) => d.template))].map((t) => `<button class="btn small primary" data-approve-all="${esc(t)}" style="margin:0 6px 8px 0">Approve all ${drafts.filter((d) => d.template === t).length} ${esc(t.replace(/([A-Z])/g, ' $1').toLowerCase())} drafts</button>`).join('')}${table(drafts, true)}` : '<p class="muted small">None.</p>'}
     <h3 style="margin-top:16px">Waiting to send (${waiting.length})</h3>
     <p class="small muted">Family email waits out quiet hours (8 pm to 7 am).</p>
     ${waiting.length ? table(waiting, false) : '<p class="muted small">None.</p>'}
@@ -40,6 +40,12 @@ export async function renderEmail(root) {
   $$('[data-approve]', root).forEach((b) => b.onclick = async () => {
     await updateDoc(doc(db, 'emailQueue', b.dataset.approve), { status: 'approved', approvedBy: state.email, approvedAt: serverTimestamp() });
     toast('Approved'); renderEmail(root);
+  });
+  $$('[data-approve-all]', root).forEach((b) => b.onclick = async () => {
+    const list = drafts.filter((d) => d.template === b.dataset.approveAll);
+    if (!confirm(`Approve and send all ${list.length} ${b.dataset.approveAll.replace(/([A-Z])/g, ' $1').toLowerCase()} drafts? They go out right away (or at 7 am if it's after 8 pm).`)) return;
+    for (const d of list) await updateDoc(doc(db, 'emailQueue', d.id), { status: 'approved', approvedBy: state.email, approvedAt: serverTimestamp() });
+    toast(`Approved ${list.length}`); setTimeout(() => renderEmail(root), 2500);
   });
   $$('[data-retry]', root).forEach((b) => b.onclick = async () => {
     await updateDoc(doc(db, 'emailQueue', b.dataset.retry), { status: 'queued', error: null, retriedBy: state.email });

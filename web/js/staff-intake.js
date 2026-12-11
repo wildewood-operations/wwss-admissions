@@ -63,6 +63,17 @@ export function renderIntake(root) {
         <a class="btn" href="#board">Cancel</a></div>
     </form></div>`;
   $('#intake').addEventListener('submit', onSubmit);
+  const p = state.prefill;
+  state.prefill = null;
+  if (p) {
+    const f = $('#intake');
+    const set = (n, v) => { if (v !== undefined && v !== null && v !== '') f.elements[n].value = v; };
+    set('first', p.studentFirst); set('last', p.studentLast); set('grade', p.grade);
+    set('g1name', p.guardianName); set('g1email', p.email); set('g1phone', p.phone);
+    if (p.source) set('source', p.source);
+    f.elements.openHouse.checked = !!p.attendedOpenHouse;
+    $('#intake').insertAdjacentHTML('afterbegin', `<p class="badge ok" style="display:block;padding:8px 10px">Filled in from the inquiry for ${esc(p.guardianName || p.email)}. Attach the application PDF and check the rest.</p>`);
+  }
 }
 
 const val = (f, n) => (f.elements[n]?.value ?? '').trim();

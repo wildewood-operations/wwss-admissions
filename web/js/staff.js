@@ -7,6 +7,7 @@ import { renderIntake } from './staff-intake.js';
 import { renderAttention } from './staff-attention.js';
 import { renderEmail } from './staff-email.js';
 import { renderAdmin } from './staff-admin.js';
+import { renderInquiries } from './staff-inquiries.js';
 import { startIdleTimer } from './idle.js';
 
 initTheme();
@@ -20,7 +21,7 @@ export const state = {
 };
 
 const root = $('#app');
-const VIEWS = { board: renderBoard, new: renderIntake, attention: renderAttention, email: renderEmail, admin: renderAdmin };
+const VIEWS = { board: renderBoard, inquiries: renderInquiries, new: renderIntake, attention: renderAttention, email: renderEmail, admin: renderAdmin };
 
 function route() {
   if (!state.me) return;
