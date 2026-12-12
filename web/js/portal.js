@@ -24,7 +24,7 @@ watchAuth(async (user) => {
   if (!user) {
     $('#signout').classList.add('hidden');
     renderSignIn(root, {
-      title: 'Family portal',
+      title: 'Family Portal',
       intro: 'Sign in with the email address you gave on your application. We\'ll email you a link; no password needed.',
       sendLink, emulatorLinkFor, signInWithGoogle,
     });
