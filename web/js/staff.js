@@ -104,7 +104,7 @@ watchAuth((user) => {
   $('#topbar').classList.add('hidden');
   $('#chips').classList.add('hidden');
   renderSignIn(root, {
-    title: 'Wildewood admissions: staff sign-in',
+    title: 'Wildewood Admissions: Staff Sign-In',
     intro: 'Staff and committee members sign in with a one-time link sent to their email.',
     sendLink, emulatorLinkFor, signInWithGoogle,
   });
