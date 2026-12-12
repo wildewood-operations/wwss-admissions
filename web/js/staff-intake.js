@@ -27,7 +27,7 @@ const guardianFields = (n, required) => `
 export function renderIntake(root) {
   root.dataset.view = 'new';
   root.innerHTML = `<div class="panel" style="max-width:860px;margin:0 auto">
-    <h2>New application</h2>
+    <h2>New Application</h2>
     <p class="muted small">Takes about 3 minutes. Saving sends the family their portal invite and the Round 2 request.</p>
     <form id="intake">
       <div class="row">
@@ -49,15 +49,15 @@ export function renderIntake(root) {
       ${guardianFields(1, true)}${guardianFields(2, false)}
       <div class="row">
         <label class="field"><span>How they heard about us</span><select name="source">
-          <option value="openHouse">Open house</option><option value="website">Website</option><option value="referral">Referral</option>
+          <option value="openHouse">Open house</option><option value="website">Website</option><option value="email">Email / phone</option><option value="referral">Referral</option>
           <option value="tutoringFamily">Wildewood tutoring family</option><option value="other">Other</option></select></label>
         <label class="check" style="flex:0 1 auto"><input type="checkbox" name="openHouse"> Attended the open house</label>
       </div>
-      <h3>Three preferred tour and interview times</h3>
+      <h3>Three Preferred Tour and Interview Times</h3>
       <div class="row">${[1, 2, 3].map((i) => `<label class="field"><span>Choice ${i}</span><input type="datetime-local" name="t${i}"></label>`).join('')}</div>
-      <h3>Sections present on the application</h3>
+      <h3>Sections Present on the Application</h3>
       <p class="small muted">Untick anything missing. The family is asked for it automatically.</p>
-      ${SECTION_STEPS.map((s) => `<label class="check"><input type="checkbox" name="${s.key}" checked> ${esc(s.label.replace('Section: ', ''))}</label>`).join('')}
+      ${SECTION_STEPS.map((s) => `<label class="check"><input type="checkbox" name="${s.key}" checked> ${esc(s.label.replace('Section: ', '').replace(/^./, (c) => c.toUpperCase()))}</label>`).join('')}
       <div id="dupes"></div>
       <div style="margin-top:16px;display:flex;gap:10px"><button class="btn primary" type="submit" id="save">Save and send invite</button>
         <a class="btn" href="#board">Cancel</a></div>

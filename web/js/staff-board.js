@@ -10,6 +10,7 @@ import { state, rerender } from './staff.js';
 import { PHASES, PHASE_BY_KEY, activeSteps, phaseStatus, stepStatus, progressPercent, DECISIONS } from './shared/phases.js';
 import { computeMissingItems } from './shared/completeness.js';
 import { fmtDate, fmtDateTime } from './shared/dates.js';
+import { CATEGORY, activityText, personName } from './labels.js';
 
 const filters = {
   q: '', grade: '', cohort: '', assigned: '', hasAction: false, missing: false,
@@ -26,17 +27,17 @@ function renderChips(all) {
   const n = (f) => live.filter(f).length;
   const chips = [
     ['Applicants', live.length, null],
-    ['Round 1 complete', n((a) => a.round1Complete), () => { filters.round1 = 'yes'; }],
-    ['File complete', n((a) => a.fileComplete), null],
-    ['Missing items', n((a) => a.missingItems?.length), () => { filters.missing = true; }],
-    ['Interviews booked', n((a) => a.interview?.confirmedAt), null],
+    ['Round 1 Complete', n((a) => a.round1Complete), () => { filters.round1 = 'yes'; }],
+    ['File Complete', n((a) => a.fileComplete), null],
+    ['Missing Items', n((a) => a.missingItems?.length), () => { filters.missing = true; }],
+    ['Interviews Booked', n((a) => a.interview?.confirmedAt), null],
     ['Decisions', n((a) => a.decision?.value), null],
     ['Enrolled', n((a) => a.enrollment?.status === 'enrolled'), null],
   ];
   const hidden = all.length - live.length;
   $('#chips').innerHTML = chips.map(([label, count], i) =>
     `<button class="chip" data-chip="${i}"><b>${count}</b>${esc(label)}</button>`).join('')
-    + (hidden ? `<button class="chip ${filters.archived ? 'on' : ''}" data-chip="archived"><b>${hidden}</b>withdrawn / archived</button>` : '');
+    + (hidden ? `<button class="chip ${filters.archived ? 'on' : ''}" data-chip="archived"><b>${hidden}</b>Withdrawn / Archived</button>` : '');
   $$('#chips [data-chip]').forEach((b) => b.onclick = () => {
     if (b.dataset.chip === 'archived') filters.archived = !filters.archived;
     else chips[b.dataset.chip][2]?.();
@@ -136,7 +137,7 @@ function renderRows() {
     .sort((x, y) => (x.lastName ?? '').localeCompare(y.lastName ?? '') || (x.firstName ?? '').localeCompare(y.firstName ?? ''));
 
   if (!state.applicants.size) {
-    wrap.innerHTML = `<div class="panel"><h3>No applications yet</h3><p class="muted">Applications are due Feb 1.
+    wrap.innerHTML = `<div class="panel"><h3>No Applications Yet</h3><p class="muted">Applications are due Feb 1.
       ${canEdit() ? 'Log the first one with <a href="#new">New application</a>.' : ''}</p></div>`;
     return;
   }
@@ -154,7 +155,7 @@ function renderRows() {
       const open = state.expanded === a.id;
       return `<tr class="applicant ${open ? 'expanded' : ''}" data-row="${a.id}">
         <td><div class="name">${esc(nameOf(a))}</div>
-          <div class="small muted">Grade ${esc(a.gradeApplyingFor)} · ${esc(a.cohort ?? '')} · ${esc(a.currentSchool ?? '')}</div>
+          <div class="small muted">Grade ${esc(a.gradeApplyingFor)}${a.currentSchool ? ` · ${esc(a.currentSchool)}` : ''}</div>
           <div>${badgesFor(a)}</div></td>
         <td><div class="dots">${dotsFor(a)}</div></td>
         <td><div class="bar" title="${pct}%"><i style="width:${pct}%"></i></div><div class="small muted">${pct}%</div></td>
@@ -261,10 +262,10 @@ function detailHtml(a) {
         <div class="phase-card"><h5><span class="dot ${phaseStatus(a, p, state.settings)}" style="width:12px;height:12px"></span>${esc(p.label)}</h5>
         <ul>${activeSteps(p, state.settings).map((s) => `<li class="${stepStatus(a, p.key, s.key)}">${esc(s.label)}</li>`).join('')}</ul></div>`).join('')}
       </div><p class="small muted">Click a dot on the row to change a step.</p></section>
-      <section><h3>Still needed from the family</h3>${missing.length ? `<ul class="small">${missing.map((m) => `<li>${esc(m.label)}</li>`).join('')}</ul>` : '<p class="small">Nothing. Round 2 due ' + esc(fmtDate(a.round2?.dueDate)) + '.</p>'}
+      <section><h3>Still Needed from the Family</h3>${missing.length ? `<ul class="small">${missing.map((m) => `<li>${esc(m.label)}</li>`).join('')}</ul>` : '<p class="small">Nothing. Round 2 due ' + esc(fmtDate(a.round2?.dueDate)) + '.</p>'}
         <p class="small muted">Round 2 due ${esc(fmtDate(a.round2?.extensionUntil || a.round2?.dueDate))}${a.round2?.extensionUntil ? ' (extended)' : ''}</p>
         ${ed ? `<label class="small">Extend to <input type="date" id="d-ext" value="${esc(a.round2?.extensionUntil ?? '')}" style="width:auto"></label>` : ''}</section>
-      <section><h3>Tour and interview</h3>
+      <section><h3>Tour and Interview</h3>
         <p class="small">${a.interview?.confirmedAt ? `Confirmed: <b>${esc(fmtDateTime(a.interview.confirmedAt))}</b>` : 'Not confirmed yet.'}</p>
         ${state.has('admin') ? `
           <div class="small">${prefs.length ? prefs.map((t, i) => `<button class="btn small" data-confirm-pref="${i}" style="margin:2px 4px 2px 0">Confirm ${esc(fmtDateTime(t))}</button>`).join('') : '<span class="muted">The family gave no preferred times.</span>'}</div>
@@ -272,7 +273,7 @@ function detailHtml(a) {
             Other time: <input type="datetime-local" id="d-int-other" style="width:auto"><button class="btn small" id="d-int-confirm-other">Confirm</button>
             ${a.interview?.confirmedAt ? '<button class="btn link small" id="d-int-clear">Clear confirmed time</button>' : ''}</div>`
         : `<p class="small muted">Family's preferred times: ${prefs.length ? prefs.map((t) => esc(fmtDateTime(t))).join(' · ') : 'none given'}</p>`}</section>
-      ${ed ? `<section><h3>Next action</h3>
+      ${ed ? `<section><h3>Next Action</h3>
         <div class="row"><input type="text" id="d-next" value="${esc(a.nextAction ?? '')}" placeholder="e.g. Call about missing transcript">
         <input type="date" id="d-nextdue" value="${esc(a.nextActionDue ?? '')}" style="flex:0 0 160px"></div>
         <div class="row" style="margin-top:8px"><select id="d-assign" multiple size="3">${staffOpts}</select>
@@ -285,21 +286,23 @@ function detailHtml(a) {
     </div>
     <div>
       <section><h3>Documents</h3>${sub.docs.length ? `<ul class="small">${sub.docs.map((d) => `<li>
-        <button class="btn link" data-open="${esc(d.storagePath ?? '')}">${esc(d.category)}: ${esc(d.fileName ?? 'file')}</button>
-        <span class="muted">${esc(ts(d.at))} · ${esc(d.reviewStatus ?? '')}</span>
-        ${ed && d.reviewStatus === 'received' && d.category !== 'transcript' ? `<button class="btn link" data-review="${d.id}">mark reviewed</button>` : ''}
-        ${d.category === 'transcript' && d.reviewStatus === 'received' ? (state.has('admin') ? `<button class="btn small primary" data-ok="${d.id}">OK transcript</button>` : '<span class="badge warn">waiting for admin OK</span>') : ''}
-        ${d.category === 'transcript' && d.reviewStatus === 'accepted' ? '<span class="badge ok">OK\'d</span>' : ''}
-        ${ed && d.reviewStatus !== 'needsChanges' && d.category !== 'application' ? `<button class="btn link" data-needs="${d.id}">needs changes</button>` : ''}
+        <button class="btn link" data-open="${esc(d.storagePath ?? '')}">${esc(CATEGORY[d.category] ?? d.category)}: ${esc(d.fileName ?? 'file')}</button>
+        <span class="muted">${esc(ts(d.at))}</span>
+        ${d.reviewStatus === 'needsChanges' ? '<span class="badge bad">Sent back</span>' : ''}
+        ${d.reviewStatus === 'accepted' ? `<span class="badge ok">${d.category === 'transcript' ? 'OK\u2019d' : 'Reviewed'}</span>` : ''}
+        ${d.reviewStatus === 'received' && d.category !== 'transcript' ? '<span class="badge">New</span>' : ''}
+        ${d.category === 'transcript' && d.reviewStatus === 'received' ? (state.has('admin') ? `<button class="btn small primary" data-ok="${d.id}">OK transcript</button>` : '<span class="badge warn">Waiting for admin OK</span>') : ''}
+        ${ed && d.reviewStatus === 'received' && d.category !== 'transcript' ? `<button class="btn link" data-review="${d.id}">Mark reviewed</button>` : ''}
+        ${ed && d.reviewStatus !== 'needsChanges' && d.category !== 'application' ? `<button class="btn link" data-needs="${d.id}">Needs changes</button>` : ''}
         ${d.reviewStatus === 'needsChanges' && d.reviewNote ? `<div class="small muted">Sent back: ${esc(d.reviewNote)}</div>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">None yet.</p>'}</section>
       ${ed ? `<section><h3>Notes</h3>
         ${sub.notes.sort((x, y) => (y.at?.seconds ?? 0) - (x.at?.seconds ?? 0)).map((n) => `<div class="note ${n.visibility}">
-          ${esc(n.body)}<div class="small muted">${esc(n.authorEmail)} · ${esc(ts(n.at))} · ${n.visibility === 'family' ? 'visible to family' : 'internal'}</div></div>`).join('')}
+          ${esc(n.body)}<div class="small muted">${esc(personName(n.authorEmail, state.staff))} · ${esc(ts(n.at))} · ${n.visibility === 'family' ? 'Visible to family' : 'Internal'}</div></div>`).join('')}
         <textarea id="d-note" placeholder="Add a note…"></textarea>
         <div style="display:flex;gap:8px;margin-top:6px;align-items:center">
           <select id="d-vis" style="width:auto"><option value="internal">Internal only</option><option value="family">Visible to family</option></select>
           <button class="btn" id="d-addnote">Add note</button></div></section>
-      <section><h3>Activity</h3><ul class="timeline">${sub.activity.map((x) => `<li>${esc(ts(x.at))} · ${esc(x.actorEmail)} · ${esc(x.type)} ${esc(x.detail?.phase ? `${x.detail.phase}.${x.detail.step} → ${x.detail.status}` : (x.detail?.category ?? ''))}</li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul></section>` : ''}
+      <section><h3>Activity</h3><ul class="timeline">${sub.activity.map((x) => `<li><span class="muted">${esc(ts(x.at))}</span> · <b>${esc(personName(x.actorEmail, state.staff))}</b> · ${esc(activityText(x))}</li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul></section>` : ''}
     </div></div>`;
 }
 

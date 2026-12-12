@@ -21,7 +21,7 @@ export function renderAdmin(root) {
   root.innerHTML = `<div style="max-width:1000px;margin:0 auto">
     <h2>Admin</h2>
     <div class="panel" style="margin-bottom:16px">
-      <h3>Cycle settings (${esc(s.cycle ?? '2027-28')})</h3>
+      <h3>Cycle Settings (${esc(s.cycle ?? '2027-28')})</h3>
       <form id="cycle"><div class="row">
         <label class="field"><span>Applications due</span><input type="date" name="appDeadline" value="${esc(s.appDeadline ?? '2027-02-01')}"></label>
         <label class="field"><span>Round 2 due</span><input type="date" name="round2Deadline" value="${esc(s.round2Deadline ?? '2027-02-15')}"></label>
@@ -41,7 +41,7 @@ export function renderAdmin(root) {
       <button class="btn primary" type="submit">Save settings</button></form>
     </div>
     <div class="panel">
-      <h3>Staff and committee members</h3>
+      <h3>Staff and Committee Members</h3>
       <p class="small muted">Access is granted here by role, never by email domain. Board members are "external": set an access end date (after decision release).</p>
       <table class="board"><thead><tr><th>Person</th><th>Roles</th><th>Access</th><th></th></tr></thead><tbody>
       ${staff.map((p) => `<tr data-staff="${esc(p.id)}"><td><b>${esc(p.name ?? '')}</b><div class="small muted">${esc(p.id)}${p.external ? ' · external' : ''}</div></td>
@@ -51,7 +51,7 @@ export function renderAdmin(root) {
           <div class="muted">${p.guidelinesAcceptedAt ? 'Guidelines accepted' : ''}</div></td>
         <td><button class="btn small" data-save>Save</button></td></tr>`).join('')}
       </tbody></table>
-      <h3 style="margin-top:16px">Add a person</h3>
+      <h3 style="margin-top:16px">Add a Person</h3>
       <form id="addstaff"><div class="row">
         <label class="field"><span>Name</span><input type="text" name="name" required></label>
         <label class="field"><span>Email they'll sign in with</span><input type="email" name="email" required></label>

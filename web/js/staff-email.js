@@ -7,6 +7,9 @@ import { db } from './fb.js';
 import { $, $$, esc, toast } from './dom.js';
 import { state } from './staff.js';
 import { fmtDateTime } from './shared/dates.js';
+import { EMAIL_STATUS } from './labels.js';
+
+const statusBadge = (s) => { const [label, cls] = EMAIL_STATUS[s] ?? [s, '']; return `<span class="badge ${cls}">${esc(label)}</span>`; };
 
 export async function renderEmail(root) {
   root.dataset.view = 'email';
@@ -23,16 +26,16 @@ export async function renderEmail(root) {
 
   root.innerHTML = `<div style="max-width:1000px;margin:0 auto">
     <h2>Email</h2>
-    ${state.settings.emailSendingEnabled ? '' : '<p class="panel small"><b>Sending is off.</b> Emails are rendered and logged as "simulated" but not delivered. Shay turns sending on in Admin once the email provider is chosen and the domain is verified.</p>'}
-    <h3 style="margin-top:16px">Drafts awaiting approval (${drafts.length})</h3>
+    ${state.settings.emailSendingEnabled ? '' : '<p class="panel small"><b>Sending is off.</b> Emails are prepared and logged as "Simulated" but not delivered. An admin turns sending on in Admin once the email provider and domain are set up.</p>'}
+    <h3 style="margin-top:16px">Drafts Awaiting Approval (${drafts.length})</h3>
     ${drafts.length ? `${[...new Set(drafts.map((d) => d.template))].map((t) => `<button class="btn small primary" data-approve-all="${esc(t)}" style="margin:0 6px 8px 0">Approve all ${drafts.filter((d) => d.template === t).length} ${esc(t.replace(/([A-Z])/g, ' $1').toLowerCase())} drafts</button>`).join('')}${table(drafts, true)}` : '<p class="muted small">None.</p>'}
-    <h3 style="margin-top:16px">Waiting to send (${waiting.length})</h3>
+    <h3 style="margin-top:16px">Waiting to Send (${waiting.length})</h3>
     <p class="small muted">Family email waits out quiet hours (8 pm to 7 am).</p>
     ${waiting.length ? table(waiting, false) : '<p class="muted small">None.</p>'}
-    <h3 style="margin-top:16px">Sent log</h3>
+    <h3 style="margin-top:16px">Sent Log</h3>
     ${sent.length ? `<table class="board"><thead><tr><th>When</th><th>To</th><th>Subject</th><th>Status</th><th></th></tr></thead><tbody>
       ${sent.map((m) => `<tr><td class="small">${esc(fmtDateTime(m.at))}</td><td class="small">${esc((m.to ?? []).join(', '))}</td>
-        <td>${esc(m.subject)}</td><td><span class="badge">${esc(m.status)}</span></td>
+        <td>${esc(m.subject)}</td><td>${statusBadge(m.status)}</td>
         <td><button class="btn small" data-preview="${m.id}">Preview</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Nothing sent yet.</p>'}
     <div id="preview"></div>
   </div>`;
@@ -70,7 +73,7 @@ export async function renderEmail(root) {
 function table(rows, approvable) {
   return `<table class="board"><thead><tr><th>Created</th><th>Template</th><th>To</th><th>Status</th><th></th></tr></thead><tbody>
     ${rows.map((m) => `<tr><td class="small">${esc(fmtDateTime(m.createdAt))}</td><td>${esc(m.template)}</td>
-      <td class="small">${esc((m.to ?? []).join(', '))}</td><td><span class="badge">${esc(m.status)}</span>${m.error ? `<div class="small muted">${esc(m.error)}</div>` : ''}</td>
+      <td class="small">${esc((m.to ?? []).join(', '))}</td><td>${statusBadge(m.status)}${m.error ? `<div class="small muted">${esc(m.error)}</div>` : ''}</td>
       <td>${approvable ? `<button class="btn small primary" data-approve="${m.id}">Approve</button>` : ''}${m.status === 'failed' ? `<button class="btn small primary" data-retry="${m.id}">Retry</button>` : ''}
         <button class="btn small" data-cancel="${m.id}">Cancel</button></td></tr>`).join('')}</tbody></table>`;
 }

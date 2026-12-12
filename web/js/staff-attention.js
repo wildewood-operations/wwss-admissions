@@ -18,7 +18,7 @@ export async function renderAttention(root) {
   ];
   if (root.dataset.view !== 'attention') return; // user navigated away while loading
   root.innerHTML = `<div style="max-width:860px;margin:0 auto">
-    <h2>Needs attention</h2>
+    <h2>Needs Attention</h2>
     <p class="muted small">Also emailed to admissions staff every weekday at 7:30 am.</p>
     ${items.length ? `<ul class="att">${items.map((i) => `<li class="${i.severity}">
       <span>${esc(i.label)}</span>

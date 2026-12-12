@@ -65,7 +65,7 @@ async function start(user) {
   const me = snap?.data();
   const active = me?.active && (!me.accessEndsAt || me.accessEndsAt.toMillis() > Date.now());
   if (!active) {
-    root.innerHTML = `<div class="panel signin"><h2>No staff access</h2>
+    root.innerHTML = `<div class="panel signin"><h2>No Staff Access</h2>
       <p>${esc(state.email)} isn't set up as Wildewood admissions staff, or the access has ended.
       Families should use the <a href="portal.html">family portal</a>.</p>
       <button class="btn" id="out">Sign out</button></div>`;

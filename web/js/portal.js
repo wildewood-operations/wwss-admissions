@@ -7,6 +7,7 @@ import { ref, uploadBytes } from 'firebase/storage';
 import { db, storage, sendLink, completeLinkSignIn, emulatorLinkFor, signInWithGoogle, watchAuth, logOut } from './fb.js';
 import { $, $$, esc, toast, renderSignIn } from './dom.js';
 import { fmtDate, fmtDateTime } from './shared/dates.js';
+import { TRACKER } from './shared/portal.js';
 
 const root = $('#app');
 const S = { email: null, families: [], students: new Map(), current: null, docs: new Map(), notes: new Map(), unsubs: [] };
@@ -35,7 +36,7 @@ watchAuth(async (user) => {
   const fams = await getDocs(query(collection(db, 'families'), where('guardianEmails', 'array-contains', S.email)));
   S.families = fams.docs.map((d) => d.id);
   if (!S.families.length) {
-    root.innerHTML = `<div class="card"><h2>We couldn't find your application yet</h2>
+    root.innerHTML = `<div class="card"><h2>We Couldn't Find Your Application Yet</h2>
       <p>We set up your portal when we log your application. If you've sent it, it may still be on its way to us.
       Questions? Email <a href="mailto:${CONTACT.email}">${CONTACT.email}</a> or call ${CONTACT.phone}.</p>
       <p class="small muted">Signed in as ${esc(S.email)}.</p></div>`;
@@ -71,11 +72,11 @@ function render() {
     ${kids.length > 1 ? `<div class="sibs">${kids.map((x) => `<button class="chip ${x.applicantId === k.applicantId ? 'on' : ''}" data-kid="${x.applicantId}">${esc(x.firstName)}</button>`).join('')}</div>` : ''}
     <h1 style="font-size:24px;margin:6px 0 12px">${esc(k.firstName)} ${esc(k.lastName)}</h1>
 
-    <div class="card"><h2>Your application status</h2>
-      <div class="tracker">${k.tracker.map((t, i) => `<div class="${i < k.stage ? 'done' : i === k.stage ? 'current' : ''}"><i></i>${esc(t)}</div>`).join('')}</div>
+    <div class="card"><h2>Your Application Status</h2>
+      <div class="tracker">${TRACKER.map((t, i) => `<div class="${i < k.stage ? 'done' : i === k.stage ? 'current' : ''}"><i></i>${esc(t)}</div>`).join('')}</div>
       <p style="margin:6px 0 0">${esc(k.statusLine)}</p></div>
 
-    <div class="card"><h2>What we still need</h2>
+    <div class="card"><h2>What We Still Need</h2>
       ${k.missingItems.length ? k.missingItems.map((m) => `<div class="need">
         <div><div>${esc(m.label)}</div><div class="due">Due ${esc(fmtDate(due))}</div></div>
         ${m.upload ? `<label class="btn primary" style="white-space:nowrap">Upload<input type="file" class="hidden" data-upload="${esc(m.upload === 'application' ? 'other' : m.upload)}" data-item="${esc(m.key)}" accept="application/pdf,image/*,.docx"></label>`
@@ -83,14 +84,14 @@ function render() {
       </div>`).join('') : '<p class="allset">You\'re all set. Thank you!</p>'}
       <p class="small muted" style="margin-top:10px">A clear phone photo or a PDF is fine. Up to 25 MB per file.</p></div>
 
-    <div class="card"><h2>Tour and interview</h2>
+    <div class="card"><h2>Tour and Interview</h2>
       ${k.interview.confirmedAt ? `<p><b>${esc(fmtDateTime(k.interview.confirmedAt))}</b> (about one hour)</p>
         <p class="small">${esc(ADDRESS)}<br>You'll tour the campus and meet with our team as a family.</p>
         <p class="small"><a href="mailto:${CONTACT.email}?subject=${encodeURIComponent(`Reschedule: ${k.firstName} ${k.lastName}`)}">Need to reschedule?</a></p>`
         : `<p>We're confirming one of the times you gave us.</p>
           ${k.interview.preferredTimes.length ? `<p class="small muted">Your choices: ${k.interview.preferredTimes.map((t) => esc(fmtDateTime(t))).join(' · ')}</p>` : ''}`}</div>
 
-    <div class="card"><h2>Financial aid</h2>
+    <div class="card"><h2>Financial Aid</h2>
       <p>Wildewood offers need-based financial aid through its own scholarship fund. Admission decisions are made without
       looking at whether a family applied for aid.</p>
       <p class="small muted">Financial aid documents: upload opens ${AID_OPENS}. Questions go to
@@ -98,7 +99,7 @@ function render() {
 
     <div class="card"><h2>Documents</h2>
       ${docs.length ? docs.map((d) => `<div class="need"><div>${esc(d.fileName ?? d.category)}
-        <div class="due">${esc(d.category)} · ${esc(fmtDate(d.at))}</div></div>
+        <div class="due">${esc(({ application: 'Application', transcript: 'Transcript', iep: 'IEP / 504', other: 'Other document' })[d.category] ?? d.category)} · ${esc(fmtDate(d.at))}</div>
         ${d.reviewStatus === 'needsChanges' && d.reviewNote ? `<div class="due" style="color:var(--danger)">${esc(d.reviewNote)}</div>` : ''}</div>
         <span class="badge ${d.reviewStatus === 'needsChanges' ? 'bad' : 'ok'}">${d.reviewStatus === 'needsChanges' ? 'Needs attention' : d.reviewStatus === 'accepted' && d.category === 'transcript' ? 'Approved' : d.category === 'transcript' ? 'Received, being checked' : 'Received'}</span></div>`).join('')
         : '<p class="small muted">Nothing uploaded yet.</p>'}

@@ -62,11 +62,11 @@ function draw(root) {
     <p class="muted small">Families interested in Wildewood who haven't applied yet. When you log an application with the same guardian email, the inquiry is marked "Applied" automatically.
       Reminder drafts are also prepared automatically on ${(state.settings.inquiryReminderDates ?? ['2027-01-18', '2027-01-25', '2027-01-30']).map(fmtDate).join(', ')}.</p>
     <div class="chips" style="padding:0;border:0;background:none;margin:10px 0">
-      <span class="chip"><b>${s.total}</b>inquiries</span>
-      <span class="chip"><b>${s.applied}</b>applied (${s.rate}%)</span>
-      <span class="chip"><b>${s.open}</b>not yet applied</span>
-      <span class="chip"><b>${s.openHouseNotApplied}</b>came to the open house but haven't applied</span>
-      <span class="chip"><b>${s.notInterested}</b>not interested</span>
+      <span class="chip"><b>${s.total}</b>Inquiries</span>
+      <span class="chip"><b>${s.applied}</b>Applied (${s.rate}%)</span>
+      <span class="chip"><b>${s.open}</b>Not Yet Applied</span>
+      <span class="chip"><b>${s.openHouseNotApplied}</b>At Open House, Not Yet Applied</span>
+      <span class="chip"><b>${s.notInterested}</b>Not Interested</span>
     </div>
     ${view.showAdd ? addForm() : ''}
     ${view.importRows ? importPreview() : ''}
@@ -77,9 +77,9 @@ function draw(root) {
     ${shown.length ? `<table class="board"><thead><tr><th>Parent / guardian</th><th>Student</th><th>Contact</th><th>Source</th><th>Status</th><th></th></tr></thead><tbody>
       ${shown.map((q) => `<tr>
         <td><b>${esc(q.guardianName || '—')}</b>${q.notes ? `<div class="small muted">${esc(q.notes)}</div>` : ''}</td>
-        <td>${esc([q.studentFirst, q.studentLast].filter(Boolean).join(' ') || '—')}${q.grade ? `<div class="small muted">Grade ${esc(q.grade)}</div>` : ''}</td>
+        <td>${[q.studentFirst, q.studentLast].some(Boolean) ? esc([q.studentFirst, q.studentLast].filter(Boolean).join(' ')) : ''}${q.grade ? `<div class="small ${q.studentFirst || q.studentLast ? 'muted' : ''}">Grade ${esc(q.grade)}</div>` : ''}${!q.grade && !q.studentFirst && !q.studentLast ? '<span class="muted">—</span>' : ''}</td>
         <td class="small">${esc(q.email)}${q.phone ? `<br>${esc(q.phone)}` : ''}</td>
-        <td class="small">${esc(SOURCES[q.source] ?? q.source ?? '')}${q.attendedOpenHouse ? '<br><span class="badge ok">attended open house</span>' : ''}
+        <td class="small">${esc(SOURCES[q.source] ?? q.source ?? '')}${q.attendedOpenHouse ? '<br><span class="badge ok">Attended open house</span>' : ''}
           ${q.source === 'openHouse' && q.status !== 'applied' ? `<br><button class="btn link small" data-attended="${q.id}">${q.attendedOpenHouse ? 'Didn\'t come' : 'Mark as attended'}</button>` : ''}</td>
         <td><span class="badge ${q.status === 'applied' ? 'ok' : q.status === 'notInterested' ? '' : 'warn'}">${esc(STATUS[q.status])}</span>
           ${q.noReminders ? '<div class="small muted">no reminders</div>' : ''}</td>
@@ -106,7 +106,7 @@ function addForm() {
       <label class="field"><span>Student first name</span><input type="text" name="studentFirst"></label>
       <label class="field"><span>Student last name</span><input type="text" name="studentLast"></label>
       <label class="field" style="flex:0 1 120px"><span>Grade</span><select name="grade"><option value=""></option><option>9</option><option>10</option><option>11</option><option>12</option></select></label>
-      <label class="field"><span>How they found us</span><select name="source">${Object.entries(SOURCES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+      <label class="field"><span>How they heard about us</span><select name="source">${Object.entries(SOURCES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
     </div>
     <label class="check"><input type="checkbox" name="attendedOpenHouse"> Attended the open house</label>
     <label class="field"><span>Notes</span><input type="text" name="notes" placeholder="e.g. Asked about the Grades 11–12 cohort"></label>
@@ -120,7 +120,7 @@ function importPreview() {
   const dupes = rows.filter((r) => r.email && known.has(r.email)).length;
   const noEmail = rows.filter((r) => !r.email).length;
   return `<div class="panel" style="margin-bottom:14px">
-    <h3>Import preview</h3>
+    <h3>Import Preview</h3>
     <p class="small">${fresh.length} new familie(s) to add.${dupes ? ` ${dupes} already on the list (skipped).` : ''}${noEmail ? ` ${noEmail} row(s) without an email (skipped).` : ''}</p>
     <label class="small">These families came from <select id="i-imp-source" style="width:auto">${Object.entries(SOURCES).map(([k, v]) => `<option value="${k}" ${view.importSource === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <table class="board small" style="margin:10px 0"><thead><tr><th>Parent</th><th>Email</th><th>Phone</th><th>Student</th><th>Grade</th><th>Attended</th><th>Notes</th></tr></thead><tbody>

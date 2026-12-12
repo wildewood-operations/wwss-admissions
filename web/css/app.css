@@ -133,7 +133,13 @@ table.board { width: 100%; border-collapse: collapse; background: var(--panel); 
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 8px; z-index: 100; font-size: 14px; }
 
 /* ---------- sign-in ---------- */
-.signin { max-width: 420px; margin: 10vh auto; }
+.signin { max-width: 400px; margin: 10vh auto; padding: 28px 28px 22px; text-align: center; }
+.signin .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.signin h2 { margin: 0 0 8px; font-size: 24px; }
+.signin .intro { margin: 0 auto 18px; max-width: 40ch; text-wrap: balance; }
+.signin form, .signin .field { text-align: left; }
+.signin .btn.wide { width: 100%; margin-top: 4px; }
+.signin #signin-msg { margin: 12px 0 0; }
 
 /* ---------- family portal (mobile first) ---------- */
 body.portal main { max-width: 680px; padding: 14px; }
@@ -152,6 +158,10 @@ body.portal main { max-width: 680px; padding: 14px; }
 .sibs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
 
 /* Sign in with Google */
-.signin .or { text-align: center; margin: 12px 0 8px; }
+.signin .or { display: flex; align-items: center; gap: 10px; margin: 14px 0 10px; }
+.signin .or::before, .signin .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .btn.google { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; background: #fff; border: 1px solid #dadce0; color: #3c4043; font-weight: 600; }
 .btn.google:hover { background: #f8f9fa; }
+
+/* Initial "Loading…" while the app starts */
+.loading { text-align: center; margin: 30vh auto 0; }

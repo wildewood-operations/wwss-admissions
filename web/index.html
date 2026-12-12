@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>WWSS Admissions</title>
+  <title>Wildewood Admissions: Staff Tracker</title>
+  <link rel="icon" type="image/png" href="img/favicon.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
   <link rel="stylesheet" href="css/app.css">
   <script type="importmap">
   {
@@ -28,8 +30,8 @@
       <nav id="nav">
         <a href="#board" data-view="board">Board</a>
         <a href="#inquiries" data-view="inquiries" data-roles="admin,admissionsComms">Inquiries</a>
-        <a href="#new" data-view="new" data-roles="admin,admissionsComms">New application</a>
-        <a href="#attention" data-view="attention" data-roles="admin,admissionsComms">Needs attention</a>
+        <a href="#new" data-view="new" data-roles="admin,admissionsComms">New Application</a>
+        <a href="#attention" data-view="attention" data-roles="admin,admissionsComms">Needs Attention</a>
         <a href="#email" data-view="email" data-roles="admin,admissionsComms">Email</a>
         <a href="#admin" data-view="admin" data-roles="admin">Admin</a>
       </nav>
@@ -40,7 +42,7 @@
     </div>
   </header>
   <div class="chips hidden" id="chips"></div>
-  <main id="app"><p class="muted">Loading…</p></main>
+  <main id="app"><p class="muted loading">Loading…</p></main>
   <script type="module" src="js/staff.js"></script>
 </body>
 </html>

@@ -5,7 +5,7 @@ import { computeMissingItems } from './completeness.js';
 import { isDone } from './phases.js';
 import { fmtDate, fmtDateTime } from './dates.js';
 
-export const TRACKER = ['Application', 'Transcripts & Documents', 'Tour & Interview', 'Decision', 'Enroll'];
+export const TRACKER = ['Application', 'Documents', 'Tour & Interview', 'Decision', 'Enroll'];
 
 
 export function buildPortal(applicantId, a, settings = {}) {
