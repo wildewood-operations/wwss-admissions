@@ -1,6 +1,7 @@
 // Human-readable labels for the codes stored in the database, so staff never
 // see internal names like "needsChanges" or "transcriptApproved".
 import { PHASE_BY_KEY } from './shared/phases.js';
+import { CONSENT_FORMS } from './shared/enrollment.js';
 
 export const CATEGORY = {
   application: 'Application',
@@ -26,6 +27,12 @@ const ACTIVITY = {
   interviewCleared: 'Cleared the interview time',
   noteAdded: 'Added a note',
   stepChanged: 'Updated',
+  consentSigned: 'Answered a consent form',
+  enrollmentUploaded: 'Uploaded',
+  enrollmentAccepted: 'Confirmed',
+  enrollmentReturned: 'Sent back',
+  healthRecordViewed: 'Opened the health records page',
+  enrolled: 'Marked as enrolled',
   round2Requested: 'Requested Round 2 materials',
 };
 
@@ -39,6 +46,11 @@ export function activityText(x) {
     const phase = PHASE_BY_KEY[d.phase];
     const step = phase?.steps.find((s) => s.key === d.step);
     return `${base} ${phase?.label ?? d.phase}: ${step?.label ?? d.step} → ${STATUS[d.status] ?? d.status}`;
+  }
+  if (d.what) return `${base} ${d.what === 'contract' ? 'the enrollment contract' : 'a health form'}`;
+  if (x.type === 'consentSigned') {
+    const form = CONSENT_FORMS.find((f) => f.key === d.form)?.label ?? d.form;
+    return `${d.decision === 'declined' ? 'Declined' : 'Agreed to'} ${form} (version ${d.version})`;
   }
   if (d.category && ['documentUploaded', 'documentViewed', 'documentNeedsChanges'].includes(x.type)) {
     const noun = (CATEGORY[d.category] ?? d.category).toLowerCase().replace('iep / 504', 'IEP / 504');

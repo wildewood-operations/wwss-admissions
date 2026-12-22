@@ -3,6 +3,7 @@ import { doc, setDoc, updateDoc, Timestamp, serverTimestamp } from 'firebase/fir
 import { db } from './fb.js';
 import { $, $$, esc, toast } from './dom.js';
 import { state, rerender } from './staff.js';
+import { renderLock, renderConsentForms } from './staff-admin-enrollment.js';
 
 const ROLES = {
   admin: 'System admin',
@@ -12,6 +13,7 @@ const ROLES = {
   headOfSchool: 'Head of School (veto)',
   aidCommittee: 'Financial aid committee',
   learningSupport: 'Learning support (IEP / 504)',
+  healthStaff: 'Health records',
 };
 
 export function renderAdmin(root) {
@@ -25,8 +27,10 @@ export function renderAdmin(root) {
       <form id="cycle"><div class="row">
         <label class="field"><span>Applications due</span><input type="date" name="appDeadline" value="${esc(s.appDeadline ?? '2027-02-01')}"></label>
         <label class="field"><span>Round 2 due</span><input type="date" name="round2Deadline" value="${esc(s.round2Deadline ?? '2027-02-15')}"></label>
-        <label class="field"><span>Aid documents due</span><input type="date" name="aidDeadline" value="${esc(s.aidDeadline ?? s.round2Deadline ?? '2027-02-15')}"></label>
+        <label class="field"><span>Aid application due</span><input type="date" name="aidApplicationDeadline" value="${esc(s.aidApplicationDeadline ?? '2027-02-01')}"></label>
+        <label class="field"><span>Aid tax documents due</span><input type="date" name="aidDeadline" value="${esc(s.aidDeadline ?? '2027-02-15')}"></label>
         <label class="field"><span>Lock target</span><input type="date" name="lockTargetDate" value="${esc(s.lockTargetDate ?? '2027-03-01')}"></label>
+        <label class="field"><span>Enrollment deposit due</span><input type="date" name="depositDeadline" value="${esc(s.depositDeadline ?? '')}"></label>
       </div><div class="row">
         <label class="field"><span>Family portal URL</span><input type="text" name="portalUrl" value="${esc(s.portalUrl ?? '')}"></label>
         <label class="field"><span>Staff tracker URL</span><input type="text" name="trackerUrl" value="${esc(s.trackerUrl ?? '')}"></label>
@@ -40,6 +44,8 @@ export function renderAdmin(root) {
       <label class="check"><input type="checkbox" name="emailSendingEnabled" ${s.emailSendingEnabled ? 'checked' : ''}> Actually deliver email (leave off until the provider and domain are set up)</label>
       <button class="btn primary" type="submit">Save settings</button></form>
     </div>
+    <div class="panel" id="lock-panel" style="margin-bottom:16px"></div>
+    <div class="panel" id="consent-panel" style="margin-bottom:16px"></div>
     <div class="panel">
       <h3>Staff and Committee Members</h3>
       <p class="small muted">Access is granted here by role, never by email domain. Board members are "external": set an access end date (after decision release).</p>
@@ -61,11 +67,14 @@ export function renderAdmin(root) {
       <button class="btn primary" type="submit">Add</button></form>
     </div></div>`;
 
+  renderLock($('#lock-panel'));
+  renderConsentForms($('#consent-panel'));
+
   $('#cycle').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
     const data = {};
-    for (const k of ['appDeadline', 'round2Deadline', 'aidDeadline', 'lockTargetDate', 'portalUrl', 'trackerUrl', 'admissionsInbox']) data[k] = f.elements[k].value.trim();
+    for (const k of ['appDeadline', 'round2Deadline', 'aidApplicationDeadline', 'aidDeadline', 'lockTargetDate', 'depositDeadline', 'portalUrl', 'trackerUrl', 'admissionsInbox']) data[k] = f.elements[k].value.trim();
     data.inquiryReminderDates = f.elements.inquiryReminderDates.value.split(',').map((x) => x.trim()).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x));
     data.applicationUrl = f.elements.applicationUrl.value.trim();
     data.staffIdleMinutes = Math.min(240, Math.max(5, Number(f.elements.staffIdleMinutes.value) || 30));

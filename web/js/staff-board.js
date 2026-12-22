@@ -427,7 +427,8 @@ async function emailFamily(a) {
   if (!body) return;
   await addDoc(collection(db, 'emailQueue'), {
     template: 'staffMessage', stream: 'admissions', mode: 'auto', status: 'queued',
-    to: [], // the sender looks up the family's guardian emails vars: { subject, body },
+    to: [], // the sender looks up the family's guardian emails
+    vars: { subject, body },
     applicantId: a.id, familyId: a.familyId, createdBy: state.email, createdAt: serverTimestamp(),
   });
   await logActivity(a.id, 'emailQueued', { subject });

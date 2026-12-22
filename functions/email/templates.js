@@ -97,6 +97,20 @@ The Wildewood Admissions Team`,
     body: '{{body}}',
   },
 
+  // Deliberately names no document: it may be a health form, and Josh approves this.
+  enrollmentItemReturned: {
+    stream: 'admissions', mode: 'draft',
+    subject: "One of {{studentFirst}}'s enrollment items needs another look",
+    body: `Dear {{guardianNames}},
+
+We looked at the enrollment items you sent for {{studentFirst}}, and one of them needs a new copy. The details are in your family portal:
+
+[Open your family portal]({{portalUrl}})
+
+Warmly,
+The Wildewood Admissions Team`,
+  },
+
   uploadReceived: {
     stream: 'internal', mode: 'auto',
     subject: 'Upload received: {{studentName}} ({{category}})',

@@ -1,16 +1,17 @@
 // Family portal (spec section 6). Families read only /portal (a family-safe copy
 // made by the server), their own documents and family-visible notes.
 import {
-  collection, query, where, onSnapshot, getDocs, addDoc, serverTimestamp,
+  collection, doc, query, where, onSnapshot, getDocs, addDoc, serverTimestamp,
 } from 'firebase/firestore';
 import { ref, uploadBytes } from 'firebase/storage';
 import { db, storage, sendLink, completeLinkSignIn, emulatorLinkFor, signInWithGoogle, watchAuth, logOut } from './fb.js';
 import { $, $$, esc, toast, renderSignIn } from './dom.js';
 import { fmtDate, fmtDateTime } from './shared/dates.js';
 import { TRACKER } from './shared/portal.js';
+import { watchEnrollment, enrollmentCard, wireEnrollment } from './portal-enrollment.js';
 
 const root = $('#app');
-const S = { email: null, families: [], students: new Map(), current: null, docs: new Map(), notes: new Map(), unsubs: [] };
+const S = { email: null, settings: {}, families: [], students: new Map(), current: null, docs: new Map(), notes: new Map(), unsubs: [] };
 
 const ADDRESS = '68 Vanderbilt Avenue, Norwood, MA';
 const CONTACT = { email: 'admissions@wildewoodschool.org', phone: '(781) 670-7733' };
@@ -42,6 +43,8 @@ watchAuth(async (user) => {
       <p class="small muted">Signed in as ${esc(S.email)}.</p></div>`;
     return;
   }
+  S.unsubs.push(onSnapshot(doc(db, 'settings/cycle'), (s) => { S.settings = s.data() ?? {}; render(); }));
+  S.unsubs.push(...watchEnrollment(S.families, S.email, render));
   for (const fid of S.families) {
     S.unsubs.push(onSnapshot(query(collection(db, 'portal'), where('familyId', '==', fid)), (snap) => {
       snap.docs.forEach((d) => S.students.set(d.id, d.data()));
@@ -68,6 +71,8 @@ function render() {
     .sort((a, b) => (b.at?.seconds ?? 0) - (a.at?.seconds ?? 0));
   const due = k.extensionUntil || k.round2DueDate;
 
+  const enrolling = enrollmentCard(k, S.settings);
+
   root.innerHTML = `
     ${kids.length > 1 ? `<div class="sibs">${kids.map((x) => `<button class="chip ${x.applicantId === k.applicantId ? 'on' : ''}" data-kid="${x.applicantId}">${esc(x.firstName)}</button>`).join('')}</div>` : ''}
     <h1 style="font-size:24px;margin:6px 0 12px">${esc(k.firstName)} ${esc(k.lastName)}</h1>
@@ -76,13 +81,15 @@ function render() {
       <div class="tracker">${TRACKER.map((t, i) => `<div class="${i < k.stage ? 'done' : i === k.stage ? 'current' : ''}"><i></i>${esc(t)}</div>`).join('')}</div>
       <p style="margin:6px 0 0">${esc(k.statusLine)}</p></div>
 
-    <div class="card"><h2>What We Still Need</h2>
+    ${enrolling}
+
+    ${enrolling && !k.missingItems.length ? '' : `<div class="card"><h2>What We Still Need</h2>
       ${k.missingItems.length ? k.missingItems.map((m) => `<div class="need">
         <div><div>${esc(m.label)}</div><div class="due">Due ${esc(fmtDate(due))}</div></div>
         ${m.upload ? `<label class="btn primary" style="white-space:nowrap">Upload<input type="file" class="hidden" data-upload="${esc(m.upload === 'application' ? 'other' : m.upload)}" data-item="${esc(m.key)}" accept="application/pdf,image/*,.docx"></label>`
           : `<span class="small muted">${m.key === 'application.times' ? `Reply to our email or write to ${CONTACT.email}` : ''}</span>`}
       </div>`).join('') : '<p class="allset">You\'re all set. Thank you!</p>'}
-      <p class="small muted" style="margin-top:10px">A clear phone photo or a PDF is fine. Up to 25 MB per file.</p></div>
+      <p class="small muted" style="margin-top:10px">A clear phone photo or a PDF is fine. Up to 25 MB per file.</p></div>`}
 
     <div class="card"><h2>Tour and Interview</h2>
       ${k.interview.confirmedAt ? `<p><b>${esc(fmtDateTime(k.interview.confirmedAt))}</b> (about one hour)</p>
@@ -94,6 +101,8 @@ function render() {
     <div class="card"><h2>Financial Aid</h2>
       <p>Wildewood offers need-based financial aid through its own scholarship fund. Admission decisions are made without
       looking at whether a family applied for aid.</p>
+      <p class="small">Aid application due <b>${esc(fmtDate(S.settings.aidApplicationDeadline || '2027-02-01'))}</b><br>
+      Tax documents due <b>${esc(fmtDate(S.settings.aidDeadline || '2027-02-15'))}</b></p>
       <p class="small muted">Financial aid documents: upload opens ${AID_OPENS}. Questions go to
       <a href="mailto:financialaid@wildewoodschool.org">financialaid@wildewoodschool.org</a>.</p></div>
 
@@ -113,6 +122,7 @@ function render() {
       <p class="small muted">Signed in as ${esc(S.email)}</p></div>`;
 
   $$('[data-kid]').forEach((b) => b.onclick = () => { S.current = b.dataset.kid; render(); });
+  wireEnrollment(k);
   $$('[data-upload]').forEach((input) => input.addEventListener('change', () => upload(k, input)));
 }
 

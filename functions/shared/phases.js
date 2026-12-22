@@ -72,6 +72,8 @@ export const PHASES = [
       { key: 'contractSent', label: 'Enrollment contract sent' },
       { key: 'signed', label: 'Contract signed' },
       { key: 'deposit', label: 'Deposit received' },
+      { key: 'health', label: 'Health records received', auto: true },
+      { key: 'consents', label: 'Consent forms answered', auto: true },
       { key: 'plan', label: 'Payment plan chosen' },
       { key: 'welcome', label: 'Welcome / onboarding started' },
       { key: 'canopy', label: 'Handed to Canopy' },

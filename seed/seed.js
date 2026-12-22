@@ -24,7 +24,7 @@ const sections = (missing = []) => Object.fromEntries(
 );
 
 await db.doc('settings/cycle').set({
-  cycle: '2027-28', appDeadline: '2027-02-01', round2Deadline: '2027-02-15', aidDeadline: '2027-02-15',
+  cycle: '2027-28', appDeadline: '2027-02-01', round2Deadline: '2027-02-15', aidApplicationDeadline: '2027-02-01', aidDeadline: '2027-02-15',
   lockTargetDate: '2027-03-01', vetoWindowHours: 48, admissionLocked: false, recsEnabled: false,
   emailSendingEnabled: false, decisionReleaseAt: '2027-03-10', depositDeadline: '2027-05-01',
   seatTargets: { '9-10': 10, '11-12': 10 },
@@ -99,8 +99,11 @@ await db.collection('notes').add({
 
 const { seedInquiries } = await import('./inquiries.js');
 await seedInquiries(db, FieldValue);
+const { seedEnrollment } = await import('./enrollment.js');
+await seedEnrollment({ db, Timestamp, FieldValue, family, applicant, step });
 
-console.log('Seeded settings, 4 staff, 3 fake families and 4 fake inquiries into the emulator.');
+console.log('Seeded settings, 5 staff, 4 fake families and 4 fake inquiries into the emulator.');
 console.log('Sign in at http://localhost:5173 as shay@example.org (admin) or josh@example.org.');
-console.log('Family portal: http://localhost:5173/portal.html as morgan.rivera@example.com');
+console.log('Family portal: http://localhost:5173/portal.html as morgan.rivera@example.com, or alex.santos@example.com (admitted, enrolling)');
+console.log('Health records role: nurse@example.org');
 process.exit(0);

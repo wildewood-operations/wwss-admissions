@@ -8,6 +8,8 @@ import { renderAttention } from './staff-attention.js';
 import { renderEmail } from './staff-email.js';
 import { renderAdmin } from './staff-admin.js';
 import { renderInquiries } from './staff-inquiries.js';
+import { renderEnrollment, stopEnrollment } from './staff-enrollment.js';
+import { stopConsentForms } from './staff-admin-enrollment.js';
 import { startIdleTimer } from './idle.js';
 
 initTheme();
@@ -21,14 +23,19 @@ export const state = {
 };
 
 const root = $('#app');
-const VIEWS = { board: renderBoard, inquiries: renderInquiries, new: renderIntake, attention: renderAttention, email: renderEmail, admin: renderAdmin };
+const VIEWS = { board: renderBoard, inquiries: renderInquiries, new: renderIntake, attention: renderAttention, email: renderEmail, enrollment: renderEnrollment, admin: renderAdmin };
+
+// Someone who only handles health records sees the Enrollment page and nothing else.
+const healthOnly = () => state.roles.length > 0 && state.roles.every((r) => r === 'healthStaff');
 
 function route() {
   if (!state.me) return;
   let view = (location.hash || '#board').slice(1).split('/')[0];
   const link = $(`#nav a[data-view="${view}"]`);
   const allowed = link && (!link.dataset.roles || state.has(...link.dataset.roles.split(',')));
-  if (!allowed) view = 'board';
+  if (!allowed) view = healthOnly() ? 'enrollment' : 'board';
+  if (view !== 'enrollment') stopEnrollment();
+  if (view !== 'admin') stopConsentForms();
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === view));
   (VIEWS[view] || renderBoard)(root);
 }
@@ -75,7 +82,7 @@ async function start(user) {
   state.me = me;
   state.roles = me.roles ?? [];
   $('#topbar').classList.remove('hidden');
-  $('#chips').classList.remove('hidden');
+  $('#chips').classList.toggle('hidden', healthOnly());
   $('#who').textContent = me.name || state.email;
   $$('#nav a[data-roles]').forEach((a) => a.classList.toggle('hidden', !state.has(...a.dataset.roles.split(','))));
   updateDoc(doc(db, 'staff', state.email), { lastLoginAt: serverTimestamp() }).catch(() => {});
@@ -101,6 +108,8 @@ watchAuth((user) => {
   state.me = null;
   state.stopIdle?.();
   state.listeners.forEach((u) => u());
+  stopEnrollment();
+  stopConsentForms();
   $('#topbar').classList.add('hidden');
   $('#chips').classList.add('hidden');
   renderSignIn(root, {

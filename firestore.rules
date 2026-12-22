@@ -6,7 +6,7 @@ rules_version = '2';
 //  * Staff and board members are keyed by lowercase email in /staff/{email}, so an
 //    admin can grant access before the person ever signs in (email-link login).
 //  * Roles: admin, admissionsComms, interviewer, reviewCommittee, headOfSchool,
-//    aidCommittee, learningSupport. Never derived from an email domain.
+//    aidCommittee, learningSupport, healthStaff. Never derived from an email domain.
 //  * Need-blind (spec 5.1): nothing about financial aid is stored on /applicants.
 //    Aid lives only in /aidFiles, /aidDocuments, /aidActivity, /aidSettings.
 //  * Families never read /applicants. They read the family-safe projection in
@@ -198,6 +198,110 @@ service cloud.firestore {
     match /aidSettings/{id} {
       allow read: if (isAdmin() && mfa()) || (hasRole('aidCommittee') && mfa() && locked());
       allow write: if isAdmin() && mfa();
+    }
+
+    // ---------- enrollment (admitted families, after decision release) ----------
+
+    function enrollmentOpen(aid) {
+      return get(/databases/$(database)/documents/enrollments/$(aid)).data.get('open', false) == true;
+    }
+    function isEnrollingGuardian(aid, fid) {
+      return isGuardianOf(fid) && applicantData(aid).familyId == fid && enrollmentOpen(aid);
+    }
+
+    // Checklist summary ("done" / "to do" only), written only by Cloud Functions.
+    match /enrollments/{aid} {
+      allow read: if isComms() || hasRole('healthStaff') || isGuardianOf(resource.data.familyId);
+      allow write: if false;
+    }
+
+    // Allergies, emergency contacts, medication answer. Need-to-know: the family
+    // and healthStaff only. Being an admin does NOT open health records; the
+    // admin has to hold the healthStaff role too.
+    match /healthRecords/{aid} {
+      function validHealth() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['familyId', 'allergiesNone', 'allergies', 'contacts', 'medicationNone', 'updatedAt', 'updatedBy'])
+          && isEnrollingGuardian(aid, d.familyId)
+          && d.updatedBy == email()
+          && d.get('contacts', []) is list && d.get('contacts', []).size() <= 4
+          && d.get('allergies', '') is string && d.get('allergies', '').size() <= 4000;
+      }
+      allow read: if hasRole('healthStaff') || isGuardianOf(resource.data.familyId);
+      allow create: if validHealth();
+      allow update: if validHealth() && request.resource.data.familyId == resource.data.familyId;
+      allow delete: if false;
+    }
+
+    // Upload details for signed contracts and health forms. Staff open the files
+    // through the openEnrollmentDocument function, which logs every view.
+    //   group 'health'   -> healthStaff only
+    //   group 'contract' -> admin only (tuition and aid amounts are in it)
+    match /enrollmentDocuments/{docId} {
+      function mayHandle(group) {
+        return (group == 'health' && hasRole('healthStaff')) || (group == 'contract' && isAdmin());
+      }
+      allow read: if mayHandle(resource.data.group) || isGuardianOf(resource.data.familyId);
+      allow create: if isEnrollingGuardian(request.resource.data.applicantId, request.resource.data.familyId)
+        && ((request.resource.data.group == 'contract' && request.resource.data.kind == 'contract')
+            || (request.resource.data.group == 'health' && request.resource.data.kind in ['immunizations', 'physical', 'medication']))
+        && request.resource.data.storagePath.matches('enrollment/' + request.resource.data.familyId + '/'
+              + request.resource.data.applicantId + '/' + request.resource.data.group + '/[^/]+')
+        && request.resource.data.uploadedBy == email()
+        && request.resource.data.reviewStatus == 'received';
+      allow update: if mayHandle(resource.data.group)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['reviewStatus', 'reviewNote', 'reviewedBy', 'reviewedAt'])
+        && request.resource.data.reviewStatus in ['accepted', 'needsChanges']
+        && request.resource.data.reviewedBy == email();
+      allow delete: if false;
+    }
+
+    // Current wording of each consent form. Publishing new wording always makes a
+    // new version, and every version is kept forever so a signature can be
+    // matched to exactly what was signed.
+    match /consentForms/{key} {
+      function versionDoc(v) {
+        return /databases/$(database)/documents/consentForms/$(key)/versions/$(string(v));
+      }
+      function matchesVersion() {
+        let d = request.resource.data;
+        return d.version is int && d.required is bool
+          && d.minVersion is int && d.minVersion >= 1 && d.minVersion <= d.version
+          && existsAfter(versionDoc(d.version))
+          && getAfter(versionDoc(d.version)).data.body == d.body
+          && getAfter(versionDoc(d.version)).data.title == d.title;
+      }
+      allow read: if verified();
+      allow create: if isAdmin() && matchesVersion() && request.resource.data.version == 1;
+      allow update: if isAdmin() && matchesVersion()
+        && (request.resource.data.version == resource.data.version
+            || request.resource.data.version == resource.data.version + 1);
+      allow delete: if false;
+
+      match /versions/{v} {
+        allow read: if verified();
+        allow create: if isAdmin() && request.resource.data.publishedBy == email();
+        allow update, delete: if false;
+      }
+    }
+
+    // Signed answers: append-only. A change of mind is a new record.
+    match /consents/{id} {
+      function form() { return get(/databases/$(database)/documents/consentForms/$(request.resource.data.form)).data; }
+      function validConsent() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['applicantId', 'familyId', 'form', 'formVersion', 'decision', 'signerName', 'signerEmail', 'signedAt'])
+          && isEnrollingGuardian(d.applicantId, d.familyId)
+          && d.signerEmail == email()
+          && d.signerName is string && d.signerName.size() >= 3 && d.signerName.size() <= 120
+          && d.signedAt == request.time
+          && d.formVersion == form().version
+          && (d.decision == 'agreed' || (d.decision == 'declined' && form().required == false));
+      }
+      allow read: if isComms() || isGuardianOf(resource.data.familyId);
+      allow create: if validConsent();
+      allow update, delete: if false;
     }
 
     // ---------- committees ----------

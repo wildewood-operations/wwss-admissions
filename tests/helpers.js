@@ -13,6 +13,7 @@ export const P = {
   boardA: 'board.a@example.org',
   expired: 'expired@example.org',
   outsider: 'outsider@example.org',
+  nurse: 'nurse@example.org',
   parentA: 'parent.a@example.com',
   parentB: 'parent.b@example.com',
 };
@@ -47,6 +48,7 @@ export async function seed(env, { locked = false } = {}) {
     await staff(P.tara, ['interviewer', 'headOfSchool', 'aidCommittee']);
     await staff(P.mark, ['aidCommittee'], { external: true, accessEndsAt: future() });
     await staff(P.boardA, ['reviewCommittee'], { external: true, accessEndsAt: future() });
+    await staff(P.nurse, ['healthStaff']);
     await staff(P.expired, ['reviewCommittee'], { external: true, accessEndsAt: past() });
 
     await put('settings/cycle', { cycle: '2027-28', admissionLocked: locked, recsEnabled: false });

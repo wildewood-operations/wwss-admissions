@@ -3,10 +3,11 @@ rules_version = '2';
 // Storage layout:
 //   families/{familyId}/applicants/{applicantId}/{category}/{fileName}   non-aid documents
 //   aid/{familyId}/{applicantId}/{fileName}                              financial aid documents
+//   enrollment/{familyId}/{applicantId}/{contract|health}/{fileName}     signed contracts, health forms
 //
-// Staff have NO direct read on aid files. They view them through the
-// openAidDocument Cloud Function, which checks the need-blind gate and
-// writes an accessLog entry for every view (spec section 10).
+// Staff have NO direct read on aid or enrollment files. They view them through
+// the openAidDocument / openEnrollmentDocument Cloud Functions, which check
+// access and write an accessLog entry for every view (spec section 10).
 
 service firebase.storage {
   match /b/{bucket}/o {
@@ -64,6 +65,18 @@ service firebase.storage {
     match /aid/{fid}/{aid}/{fileName} {
       allow read: if isGuardianOf(fid);
       allow create: if resource == null && okFile(15) && isGuardianOf(fid);
+      allow update, delete: if false;
+    }
+
+    // Only admitted families whose checklist is open can upload here.
+    match /enrollment/{fid}/{aid}/{group}/{fileName} {
+      function openFor(fid, aid) {
+        let e = firestore.get(/databases/(default)/documents/enrollments/$(aid)).data;
+        return e.open == true && e.familyId == fid;
+      }
+      allow read: if isGuardianOf(fid);
+      allow create: if resource == null && okFile(25) && group in ['contract', 'health']
+        && isGuardianOf(fid) && openFor(fid, aid);
       allow update, delete: if false;
     }
 

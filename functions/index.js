@@ -11,6 +11,7 @@ import { defineSecret } from 'firebase-functions/params';
 import { deriveApplicantFields, computeMissingItems } from './shared/completeness.js';
 import { buildPortal } from './shared/portal.js';
 import { needsAttention } from './shared/attention.js';
+import { enrollmentChecklist, enrollmentIsOpen } from './shared/enrollment.js';
 import { fmtDate, isoDay, addDays, inQuietHours } from './shared/dates.js';
 import { BRAND, TEMPLATES, fill, bodyToHtml, bodyToText, wrapHtml } from './email/templates.js';
 import { deliver } from './email/provider.js';
@@ -29,6 +30,8 @@ async function getSettings() {
   return {
     appDeadline: '2027-02-01',
     round2Deadline: '2027-02-15',
+    aidApplicationDeadline: '2027-02-01',
+    aidDeadline: '2027-02-15',
     lockTargetDate: '2027-03-01',
     recsEnabled: false,
     emailSendingEnabled: false,
@@ -82,7 +85,10 @@ export const onApplicantWritten = onDocumentWritten('applicants/{id}', async (ev
   const id = event.params.id;
   const before = event.data.before.exists ? event.data.before.data() : null;
   const after = event.data.after.exists ? event.data.after.data() : null;
-  if (!after) { await db.doc(`portal/${id}`).delete(); return; }
+  if (!after) {
+    await Promise.all([db.doc(`portal/${id}`).delete(), db.doc(`enrollments/${id}`).delete()]);
+    return;
+  }
 
   const settings = await getSettings();
   const updates = {};
@@ -115,6 +121,7 @@ export const onApplicantWritten = onDocumentWritten('applicants/{id}', async (ev
 
   const merged = { ...after, ...derived, round2: { ...(after.round2 ?? {}), ...(updates.round2 ?? {}) } };
   await db.doc(`portal/${id}`).set(buildPortal(id, merged, settings));
+  await syncEnrollment(id);
 
   if (!isNew) return;
 
@@ -145,6 +152,109 @@ export const onApplicantWritten = onDocumentWritten('applicants/{id}', async (ev
   }
   await logActivity(id, 'round2Requested', { dueDate: updates.round2.dueDate });
   await linkInquiries(id, after, family);
+});
+
+// ---------------------------------------------------------------- enrollment
+
+/**
+ * Rebuilds /enrollments/{id} (done / to do only) from the applicant record,
+ * health answers, uploads and consents. Runs in a transaction so two triggers
+ * firing together can't leave a stale summary. Does nothing until the family's
+ * admitted decision has been released.
+ */
+async function syncEnrollment(id) {
+  await db.runTransaction(async (tx) => {
+    const appRef = db.doc(`applicants/${id}`);
+    const ref = db.doc(`enrollments/${id}`);
+    const [appSnap, current] = await Promise.all([tx.get(appRef), tx.get(ref)]);
+    const a = appSnap.data();
+    if (!a) return;
+    if (!enrollmentIsOpen(a)) {
+      if (current.exists && current.data().open) tx.update(ref, { open: false });
+      return;
+    }
+    const mine = (name) => tx.get(db.collection(name).where('applicantId', '==', id));
+    const [health, docs, consents, forms] = await Promise.all([
+      tx.get(db.doc(`healthRecords/${id}`)), mine('enrollmentDocuments'), mine('consents'), tx.get(db.collection('consentForms')),
+    ]);
+    const list = enrollmentChecklist({
+      applicant: a, health: health.data() ?? null,
+      docs: docs.docs.map((d) => d.data()), consents: consents.docs.map((d) => d.data()),
+      forms: Object.fromEntries(forms.docs.map((d) => [d.id, d.data()])),
+    });
+    tx.set(ref, {
+      applicantId: id, familyId: a.familyId, open: true,
+      openedAt: current.data()?.openedAt ?? FieldValue.serverTimestamp(),
+      firstName: a.preferredName || a.firstName || '', lastName: a.lastName || '', grade: a.gradeApplyingFor ?? null,
+      items: list.items, outstanding: list.outstanding, complete: list.complete,
+    });
+    const updates = {};
+    for (const [key, isDone] of [['health', list.healthDone], ['consents', list.consentsDone]]) {
+      const status = isDone ? 'done' : 'notStarted';
+      if ((a.phases?.enrollment?.steps?.[key]?.status ?? 'notStarted') !== status) {
+        updates[`phases.enrollment.steps.${key}`] = { status, at: Timestamp.now(), by: 'system' };
+      }
+    }
+    if (Object.keys(updates).length) tx.update(appRef, updates);
+  });
+}
+
+export const onHealthRecordWritten = onDocumentWritten('healthRecords/{id}', (event) => syncEnrollment(event.params.id));
+
+export const onConsentSigned = onDocumentCreated('consents/{id}', async (event) => {
+  const c = event.data.data();
+  await syncEnrollment(c.applicantId);
+  await logActivity(c.applicantId, 'consentSigned', { form: c.form, decision: c.decision, version: c.formVersion }, c.signerEmail);
+});
+
+// Publishing a form (or making it optional) can change every open checklist.
+export const onConsentFormPublished = onDocumentWritten('consentForms/{key}', async () => {
+  const open = await db.collection('enrollments').where('open', '==', true).get();
+  for (const d of open.docs) await syncEnrollment(d.id);
+});
+
+/**
+ * A contract upload waits for the admin ("in progress"); confirming it marks
+ * "Contract signed" done. Health uploads count right away. Sending either one
+ * back puts it on the family's list again and drafts a no-details email.
+ */
+export const onEnrollmentDocumentWritten = onDocumentWritten('enrollmentDocuments/{docId}', async (event) => {
+  const d = event.data.after.data();
+  if (!d) return;
+  const before = event.data.before.exists ? event.data.before.data() : null;
+  const isNew = !before;
+  if (!isNew && before.reviewStatus === d.reviewStatus) return;
+  const appRef = db.doc(`applicants/${d.applicantId}`);
+  const a = (await appRef.get()).data();
+  if (!a) return;
+
+  if (d.group === 'contract') {
+    const signed = a.phases?.enrollment?.steps?.signed?.status;
+    const next = d.reviewStatus === 'accepted' ? 'done' : d.reviewStatus === 'needsChanges' ? 'notStarted' : 'inProgress';
+    if (!(isNew && signed === 'done') && signed !== next) {
+      await appRef.update({
+        'phases.enrollment.steps.signed': { status: next, at: Timestamp.now(), by: d.reviewedBy ?? d.uploadedBy },
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+  }
+  await syncEnrollment(d.applicantId);
+
+  // The activity log is visible to all of admissions, so health entries stay generic.
+  const what = d.group === 'health' ? 'healthForm' : 'contract';
+  if (isNew) await logActivity(d.applicantId, 'enrollmentUploaded', { what }, d.uploadedBy);
+  else await logActivity(d.applicantId, d.reviewStatus === 'accepted' ? 'enrollmentAccepted' : 'enrollmentReturned', { what }, d.reviewedBy);
+
+  if (d.reviewStatus === 'needsChanges') {
+    const settings = await getSettings();
+    const { to, guardianNames } = guardianInfo((await db.doc(`families/${d.familyId}`).get()).data());
+    if (to.length) {
+      await enqueue('enrollmentItemReturned', {
+        id: `returned_${event.params.docId}`, to, applicantId: d.applicantId, familyId: d.familyId,
+        vars: { guardianNames, studentFirst: a.preferredName || a.firstName, portalUrl: settings.portalUrl },
+      });
+    }
+  }
 });
 
 // ---------------------------------------------------------------- uploads
@@ -316,6 +426,43 @@ export const dailyDigest = onSchedule(
 
 // ---------------------------------------------------------------- aid document viewer
 
+/** The signed-in staff member behind a callable request, or an error. */
+async function activeStaff(req) {
+  const token = req.auth?.token;
+  if (!token?.email || !token.email_verified) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const email = token.email.toLowerCase();
+  const staff = (await db.doc(`staff/${email}`).get()).data();
+  const active = staff?.active && (!staff.accessEndsAt || staff.accessEndsAt.toMillis() > Date.now());
+  if (!active) throw new HttpsError('permission-denied', 'No access.');
+  return { email, staff, token };
+}
+
+async function fileForViewing(meta) {
+  const [bytes] = await getStorage().bucket().file(meta.storagePath).download();
+  return { contentType: meta.contentType || 'application/pdf', fileName: meta.fileName || 'document', base64: bytes.toString('base64') };
+}
+
+/**
+ * The only way staff can open a signed contract (admin) or a health form
+ * (healthStaff). Logs every view, like openAidDocument.
+ */
+export const openEnrollmentDocument = onCall({ maxInstances: 2 }, async (req) => {
+  const { email, staff } = await activeStaff(req);
+  const docId = String(req.data?.docId || '');
+  if (!/^[\w-]+$/.test(docId)) throw new HttpsError('invalid-argument', 'Which document?');
+  const meta = (await db.doc(`enrollmentDocuments/${docId}`).get()).data();
+  if (!meta) throw new HttpsError('not-found', 'Document not found.');
+  const role = { health: 'healthStaff', contract: 'admin' }[meta.group];
+  if (!role || !staff.roles.includes(role)) throw new HttpsError('permission-denied', 'This document is not open to you.');
+  if (!meta.storagePath.startsWith(`enrollment/${meta.familyId}/${meta.applicantId}/${meta.group}/`)) {
+    throw new HttpsError('failed-precondition', 'This document has a bad file path.');
+  }
+  await db.collection('accessLog').add({
+    by: email, enrollmentDocId: docId, group: meta.group, applicantId: meta.applicantId, action: 'view', at: FieldValue.serverTimestamp(),
+  });
+  return fileForViewing(meta);
+});
+
 // Must match aidEligibleDecision() in firestore.rules.
 const AID_ELIGIBLE = ['admitted', 'admittedWithAid'];
 
@@ -325,14 +472,8 @@ const AID_ELIGIBLE = ['admitted', 'admittedWithAid'];
  * in-browser display (no shareable URL is ever created).
  */
 export const openAidDocument = onCall({ maxInstances: 2 }, async (req) => {
-  const token = req.auth?.token;
-  if (!token?.email || !token.email_verified) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const { email, staff, token } = await activeStaff(req);
   if (!token.firebase?.sign_in_second_factor) throw new HttpsError('permission-denied', '2-step verification is required for aid documents.');
-
-  const email = token.email.toLowerCase();
-  const staff = (await db.doc(`staff/${email}`).get()).data();
-  const active = staff?.active && (!staff.accessEndsAt || staff.accessEndsAt.toMillis() > Date.now());
-  if (!active) throw new HttpsError('permission-denied', 'No access.');
 
   const aidDocId = String(req.data?.aidDocId || '');
   const meta = (await db.doc(`aidDocuments/${aidDocId}`).get()).data();
@@ -349,9 +490,7 @@ export const openAidDocument = onCall({ maxInstances: 2 }, async (req) => {
   const entry = { by: email, aidDocId, applicantId: meta.applicantId, action: 'view', at: FieldValue.serverTimestamp() };
   await db.collection('accessLog').add(entry);
   await db.collection('aidActivity').add({ ...entry, type: 'aidDocumentViewed' });
-
-  const [bytes] = await getStorage().bucket().file(meta.storagePath).download();
-  return { contentType: meta.contentType || 'application/pdf', fileName: meta.fileName || 'document', base64: bytes.toString('base64') };
+  return fileForViewing(meta);
 });
 
 // ---------------------------------------------------------------- inquiries
