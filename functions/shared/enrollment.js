@@ -15,14 +15,23 @@ export const HEALTH_ITEMS = [
   { key: 'medication', label: 'Medication forms', upload: true },
 ];
 
-/** `required` is only the starting value; the admin sets it per form when publishing. */
-export const CONSENT_FORMS = [
-  { key: 'recordsRelease', label: 'Records release', required: true },
-  { key: 'aiData', label: 'AI and student data', required: false },
-  { key: 'media', label: 'Photos and media', required: false },
-  { key: 'trips', label: 'Off-site trips', required: false },
-  { key: 'transportation', label: 'Transportation', required: false },
+/**
+ * Every consent form the school uses. `signedIn` says where families sign it:
+ * 'portal' forms are on the enrollment checklist; 'canopy' forms cover life at
+ * school and are signed in Canopy before the first day. If Canopy isn't ready
+ * in time, changing 'canopy' to 'portal' brings a form back here.
+ * `required` is only the starting value; the admin sets it when publishing.
+ */
+export const ALL_CONSENT_FORMS = [
+  { key: 'recordsRelease', label: 'Records release', required: true, signedIn: 'portal' },
+  { key: 'aiData', label: 'AI and student data', required: false, signedIn: 'canopy' },
+  { key: 'media', label: 'Photos and media', required: false, signedIn: 'canopy' },
+  { key: 'trips', label: 'Off-site trips', required: false, signedIn: 'canopy' },
+  { key: 'transportation', label: 'Transportation', required: false, signedIn: 'canopy' },
 ];
+
+/** The forms families sign here, during enrollment. */
+export const CONSENT_FORMS = ALL_CONSENT_FORMS.filter((f) => f.signedIn === 'portal');
 
 const ADMITTED = ['admitted', 'admittedWithAid'];
 
@@ -59,9 +68,10 @@ export const contactIsFilled = (c) => !!(c?.name?.trim() && c?.phone?.trim());
  * @param {object[]} data.docs      /enrollmentDocuments for this student
  * @param {object[]} data.consents  /consents for this student
  * @param {Object<string,object>} data.forms published /consentForms by key
+ * @param {object[]} [data.asked]  consent forms on the checklist
  * @returns {{items: Object<string,'done'|'review'|'todo'|'notReady'>, healthDone:boolean, consentsDone:boolean, outstanding:number, complete:boolean}}
  */
-export function enrollmentChecklist({ applicant, health = null, docs = [], consents = [], forms = {} }) {
+export function enrollmentChecklist({ applicant, health = null, docs = [], consents = [], forms = {}, asked = CONSENT_FORMS }) {
   const usable = (kind) => docs.some((d) => d.kind === kind && d.reviewStatus !== 'needsChanges');
   const signed = stepStatus(applicant, 'enrollment', 'signed');
   const items = {
@@ -73,7 +83,7 @@ export function enrollmentChecklist({ applicant, health = null, docs = [], conse
     contacts: (health?.contacts ?? []).filter(contactIsFilled).length >= 2 ? 'done' : 'todo',
     medication: health?.medicationNone === true || usable('medication') ? 'done' : 'todo',
   };
-  for (const f of CONSENT_FORMS) {
+  for (const f of asked) {
     const s = consentStatus(forms[f.key], latestConsent(consents, f.key));
     items[`consent_${f.key}`] = s === 'agreed' || s === 'declined' ? 'done' : s;
   }
@@ -82,7 +92,7 @@ export function enrollmentChecklist({ applicant, health = null, docs = [], conse
   return {
     items,
     healthDone: done(HEALTH_ITEMS.map((h) => h.key)),
-    consentsDone: done(CONSENT_FORMS.map((f) => `consent_${f.key}`)),
+    consentsDone: done(asked.map((f) => `consent_${f.key}`)),
     outstanding,
     complete: outstanding === 0,
   };

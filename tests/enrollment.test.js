@@ -1,22 +1,29 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { enrollmentChecklist, enrollmentIsOpen, CONSENT_FORMS } from '../functions/shared/enrollment.js';
+import { enrollmentChecklist, enrollmentIsOpen, ALL_CONSENT_FORMS, CONSENT_FORMS } from '../functions/shared/enrollment.js';
 import { lockBlockers } from '../functions/shared/lock.js';
 
-const forms = Object.fromEntries(CONSENT_FORMS.map((f) => [f.key, { version: 1, minVersion: 1, required: f.required }]));
+const forms = Object.fromEntries(ALL_CONSENT_FORMS.map((f) => [f.key, { version: 1, minVersion: 1, required: f.required }]));
 const sign = (form, decision = 'agreed', formVersion = 1, seconds = 1) => ({ form, decision, formVersion, signedAt: { seconds } });
 const full = () => ({
   applicant: { phases: { enrollment: { steps: { signed: { status: 'done' }, deposit: { status: 'done' } } } } },
   health: { allergiesNone: true, medicationNone: true, contacts: [{ name: 'A', phone: '1' }, { name: 'B', phone: '2' }] },
   docs: [{ kind: 'immunizations', reviewStatus: 'received' }, { kind: 'physical', reviewStatus: 'accepted' }],
-  consents: CONSENT_FORMS.map((f) => sign(f.key)), forms,
+  consents: ALL_CONSENT_FORMS.map((f) => sign(f.key)), forms, asked: ALL_CONSENT_FORMS,
 });
 
 describe('Enrollment checklist', () => {
   it('is complete when everything is in', () => assert.equal(enrollmentChecklist(full()).complete, true));
+  it('asks only for the records release; Canopy forms never hold up enrollment', () => {
+    assert.deepEqual(CONSENT_FORMS.map((f) => f.key), ['recordsRelease']);
+    const d = full(); delete d.asked;
+    d.forms = { recordsRelease: forms.recordsRelease }; d.consents = [sign('recordsRelease')];
+    const list = enrollmentChecklist(d);
+    assert.equal(list.complete, true); assert.equal('consent_media' in list.items, false);
+  });
   it('declining every optional form does not block enrollment', () => {
     const d = full();
-    d.consents = CONSENT_FORMS.map((f) => sign(f.key, f.required ? 'agreed' : 'declined'));
+    d.consents = ALL_CONSENT_FORMS.map((f) => sign(f.key, f.required ? 'agreed' : 'declined'));
     assert.equal(enrollmentChecklist(d).complete, true);
   });
   it('declining a form that is required does block', () => {

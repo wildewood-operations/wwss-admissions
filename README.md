@@ -65,7 +65,7 @@ This runs on its own separate emulators and temp folder, so it never touches the
 - **Health records** (`healthRecords`, and `enrollmentDocuments` with group `health`) are readable only by the family and people with the **Health records** role (`healthStaff`). The admin role alone doesn't open them.
 - **Signed contracts** (group `contract`) are readable by the family and the admin only, because they show tuition and aid amounts.
 - Staff open both through the `openEnrollmentDocument` function, which writes `accessLog`. There is no direct Storage read.
-- **Consents** are append-only. Each stores the signer's typed name and sign-in email, the server's time and the form version. A change of mind is a new record. The wording of every version is kept in `consentForms/{key}/versions`.
+- **Consents** are append-only. Each stores the signer's typed name and sign-in email, the server's time and the form version. A change of mind is a new record. The wording of every version is kept in `consentForms/{key}/versions`. Only forms marked `signedIn: 'portal'` in `functions/shared/enrollment.js` are on the checklist (records release). Media, trips, transportation and AI are planned for Canopy; changing the marker brings one back here.
 - **The lock** (Admin > Need-Blind Lock) refuses to run while any applicant has no decision or an open veto window. That pre-check is in the web app; what the lock opens and freezes is enforced by the rules.
 - **Logs are append-only.** `activity` (staff actions) and `accessLog` / `aidActivity` (aid views). Josh can't see the aid logs.
 - **Conflicts of interest** block voting in the rules. Hiding a conflicted file from the board is a display setting.

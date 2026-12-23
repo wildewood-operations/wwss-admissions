@@ -1,11 +1,10 @@
 // Emulator only: one fake admitted family with an open enrollment checklist, a
-// fake health staff member, and placeholder consent forms (one left unpublished).
+// fake health staff member, and a placeholder records release.
 export async function seedEnrollment({ db, Timestamp, FieldValue, family, applicant, step }) {
   await db.doc('staff/nurse@example.org').set({
     email: 'nurse@example.org', name: 'Health Staff (test)', roles: ['healthStaff'], external: false, active: true, accessEndsAt: null,
   });
-  const forms = [['recordsRelease', 'Records release', true], ['aiData', 'AI and student data', false],
-    ['media', 'Photos and media', false], ['trips', 'Off-site trips', false]];
+  const forms = [['recordsRelease', 'Records release', true]];
   for (const [key, title, required] of forms) {
     const body = `TEST WORDING for "${title}". Not a real form.`;
     await db.doc(`consentForms/${key}/versions/1`).set({ title, body, version: 1, publishedBy: 'shay@example.org', publishedAt: Timestamp.now() });

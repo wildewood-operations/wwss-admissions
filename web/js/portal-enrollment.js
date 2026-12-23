@@ -87,7 +87,7 @@ export function enrollmentCard(k, settings) {
     <p class="small muted">Only staff responsible for student health can see these. They have no part in admission decisions.</p>
     ${HEALTH_ITEMS.map(healthRow).join('')}
     <h3 class="group">Consent Forms</h3>
-    <p class="small muted">Declining an optional form never affects your student's enrollment.</p>
+    ${CONSENT_FORMS.some((f) => E.forms[f.key]?.required === false) ? '<p class="small muted">Declining an optional form never affects your student\'s enrollment.</p>' : ''}
     ${CONSENT_FORMS.map(consentRow).join('')}</div>`;
 }
 

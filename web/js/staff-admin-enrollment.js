@@ -58,7 +58,7 @@ export function stopConsentForms() { stop?.(); stop = null; }
 
 export function renderConsentForms(el) {
   el.innerHTML = `<h3>Consent Forms</h3>
-    <p class="small muted">Families see a form only after you publish it. New wording always becomes a new version, and each signature keeps the version that was signed.</p>
+    <p class="small muted">Families see a form only after you publish it. New wording always becomes a new version, and each signature keeps the version that was signed. Media, trips, transportation and AI consents are planned for Canopy.</p>
     <div id="cf-list"></div>`;
   stopConsentForms();
   stop = onSnapshot(collection(db, 'consentForms'), (s) => {

@@ -1,7 +1,7 @@
 // Human-readable labels for the codes stored in the database, so staff never
 // see internal names like "needsChanges" or "transcriptApproved".
 import { PHASE_BY_KEY } from './shared/phases.js';
-import { CONSENT_FORMS } from './shared/enrollment.js';
+import { ALL_CONSENT_FORMS } from './shared/enrollment.js';
 
 export const CATEGORY = {
   application: 'Application',
@@ -49,7 +49,7 @@ export function activityText(x) {
   }
   if (d.what) return `${base} ${d.what === 'contract' ? 'the enrollment contract' : 'a health form'}`;
   if (x.type === 'consentSigned') {
-    const form = CONSENT_FORMS.find((f) => f.key === d.form)?.label ?? d.form;
+    const form = ALL_CONSENT_FORMS.find((f) => f.key === d.form)?.label ?? d.form;
     return `${d.decision === 'declined' ? 'Declined' : 'Agreed to'} ${form} (version ${d.version})`;
   }
   if (d.category && ['documentUploaded', 'documentViewed', 'documentNeedsChanges'].includes(x.type)) {
