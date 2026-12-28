@@ -49,7 +49,7 @@ async function family(id, guardians) {
 }
 async function applicant(id, data) {
   await db.doc(`applicants/${id}`).set({
-    priorSchools: [], iepOr504Shared: false, receivedVia: 'email', loggedBy: 'josh@example.org',
+    priorSchools: [], iepOr504Shared: false, receivedVia: 'email', loggedBy: 'shay@example.org',
     round1Complete: false, fileComplete: false, missingItems: [], decision: { value: null, released: false },
     enrollment: { status: null }, assignedStaffIds: ['josh@example.org'], nextAction: '', tags: [],
     conflictEmails: [], archived: false, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),

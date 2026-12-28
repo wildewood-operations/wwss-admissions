@@ -309,6 +309,13 @@ describe('Transcript sign-off (admin only)', () => {
     assertFails(updateDoc(doc(db(P.josh), 'applicants/appA'), { 'phases.round2.steps.transcripts': { status: 'done' } })));
   it('Shay can mark the transcripts step done (e.g. a paper transcript)', () =>
     assertSucceeds(updateDoc(doc(db(P.shay), 'applicants/appA'), { 'phases.round2.steps.transcripts': { status: 'done' } })));
+  const newApp = { familyId: 'famA', firstName: 'New', lastName: 'Student', fileComplete: false };
+  it('Shay can log an application', () =>
+    assertSucceeds(setDoc(doc(db(P.shay), 'applicants/appNew'), newApp)));
+  it('Josh cannot log an application', () =>
+    assertFails(setDoc(doc(db(P.josh), 'applicants/appNew'), newApp)));
+  it('aid status cannot be written when logging an application, even by Shay', () =>
+    assertFails(setDoc(doc(db(P.shay), 'applicants/appNew'), { ...newApp, aidInterest: true })));
   it('Josh can still edit other steps', () =>
     assertSucceeds(updateDoc(doc(db(P.josh), 'applicants/appA'), { 'phases.round2.steps.iep': { status: 'done' } })));
 });

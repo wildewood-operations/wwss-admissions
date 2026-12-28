@@ -1,6 +1,6 @@
 // Inquiries: families who are interested but haven't applied yet (open house
 // RSVPs, website, email, referrals). Add one by hand or import a spreadsheet.
-// When Josh logs an application with the same guardian email, the server marks
+// When Shay logs an application with the same guardian email, the server marks
 // the inquiry "applied" and links it automatically.
 import {
   collection, onSnapshot, doc, setDoc, updateDoc, serverTimestamp, writeBatch,
@@ -59,7 +59,7 @@ function draw(root) {
         <button class="btn primary" id="i-remind" title="Creates one draft per family who hasn't applied. Nothing is sent until you approve them in Email.">Prepare Feb 1 reminder drafts</button>
       </div>
     </div>
-    <p class="muted small">Families interested in Wildewood who haven't applied yet. When you log an application with the same guardian email, the inquiry is marked "Applied" automatically.
+    <p class="muted small">Families interested in Wildewood who haven't applied yet. When an application is logged with the same guardian email, the inquiry is marked "Applied" automatically.
       Reminder drafts are also prepared automatically on ${(state.settings.inquiryReminderDates ?? ['2027-01-18', '2027-01-25', '2027-01-30']).map(fmtDate).join(', ')}.</p>
     <div class="chips" style="padding:0;border:0;background:none;margin:10px 0">
       <span class="chip"><b>${s.total}</b>Inquiries</span>
@@ -85,7 +85,7 @@ function draw(root) {
           ${q.noReminders ? '<div class="small muted">no reminders</div>' : ''}</td>
         <td class="small" style="white-space:nowrap">
           ${q.status === 'applied' && q.applicantId ? `<button class="btn link" data-goto="${q.applicantId}">Open applicant</button>` : ''}
-          ${q.status === 'open' ? `<button class="btn link" data-apply="${q.id}">Log application</button>
+          ${q.status === 'open' ? `${state.has('admin') ? `<button class="btn link" data-apply="${q.id}">Log application</button>` : ''}
             <button class="btn link" data-status="${q.id}:notInterested">Not interested</button>` : ''}
           ${q.status === 'notInterested' ? `<button class="btn link" data-status="${q.id}:open">Reopen</button>` : ''}
           ${q.status === 'open' ? `<button class="btn link" data-noremind="${q.id}">${q.noReminders ? 'Resume reminders' : 'Stop reminders'}</button>` : ''}

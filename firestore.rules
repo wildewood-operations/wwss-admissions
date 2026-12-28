@@ -122,10 +122,10 @@ service cloud.firestore {
         return d.get('phases', {}).get('round2', {}).get('steps', {}).get('transcripts', {}).get('status', 'notStarted');
       }
       allow read: if staffCanSeeApplicant(resource.data);
-      allow create: if isComms()
+      // Only the admin (Shay) logs applications (decided Dec 28, 2026).
+      allow create: if isAdmin()
         // Need-blind: aid data never lives on the applicant record.
-        && !request.resource.data.keys().hasAny(['aidApplicant', 'aidInterest', 'aid'])
-        && (isAdmin() || transcriptStep(request.resource.data) != 'done');
+        && !request.resource.data.keys().hasAny(['aidApplicant', 'aidInterest', 'aid']);
       allow update: if isComms()
         && !request.resource.data.keys().hasAny(['aidApplicant', 'aidInterest', 'aid'])
         && (isAdmin() || transcriptStep(request.resource.data) == transcriptStep(resource.data));

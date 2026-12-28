@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <title>WWSS: test sign-in</title>
+  <!-- Local testing only (never deployed): signs a frame of dev.html in as a fake
+       example.org / example.com account through the emulator. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "firebase/app": "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js",
+      "firebase/auth": "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js",
+      "firebase/firestore": "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js",
+      "firebase/storage": "https://www.gstatic.com/firebasejs/13.5.0/firebase-storage.js",
+      "firebase/functions": "https://www.gstatic.com/firebasejs/13.5.0/firebase-functions.js"
+    }
+  }
+  </script>
+</head>
+<body style="font:15px system-ui;padding:20px">
+  <p id="m">Switching view…</p>
+  <script type="module">
+    import { sendSignInLinkToEmail, signInWithEmailLink } from 'firebase/auth';
+    import { auth, emulatorLinkFor, USE_EMULATORS } from './js/fb.js';
+    const q = new URLSearchParams(location.search);
+    const email = q.get('email') ?? '';
+    const page = q.get('to') === 'portal' ? '/portal.html' : '/index.html';
+    try {
+      if (!USE_EMULATORS || !/@example\.(org|com)$/.test(email)) throw new Error('This page only works with fake accounts on the local test copy.');
+      await sendSignInLinkToEmail(auth, email, { url: location.origin + page, handleCodeInApp: true });
+      // Use the link here instead of following it: quicker, and no sign-in screen in between.
+      await signInWithEmailLink(auth, email, await emulatorLinkFor(email));
+      location.replace(page);
+    } catch (e) {
+      document.getElementById('m').textContent = `Couldn't switch: ${e.message}`;
+    }
+  </script>
+</body>
+</html>

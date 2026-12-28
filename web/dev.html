@@ -6,6 +6,7 @@
   <meta name="robots" content="noindex">
   <title>WWSS: side-by-side test view</title>
   <style>
+    * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; background: #e9e6df; }
     .bar { display: flex; gap: 16px; align-items: center; padding: 8px 14px; background: #163A5C; color: #fff; }
     .bar b { font-weight: 600; }
@@ -16,13 +17,17 @@
     .pane.family { flex: 0 0 clamp(320px, 34%, 400px); }
     .pane.staff { min-width: 420px; }
     .pane h2 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #4a5560; }
+    .who { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .who button { font: inherit; padding: 7px 12px; border: 1px solid #b9b2a3; border-radius: 8px; background: #fff; color: #1d2730; cursor: pointer; }
+    .who button[aria-pressed=true] { background: #163A5C; border-color: #163A5C; color: #fff; }
+    .hint { margin: 0 0 8px; color: #4a5560; font-size: 13px; min-height: 2.8em; }
     iframe { flex: 1; border: 1px solid #c9c3b6; border-radius: 10px; background: #fff; width: 100%; }
     .family iframe { border-radius: 26px; border-width: 8px; border-color: #1d2730; }
   </style>
 </head>
 <body>
   <div class="bar"><b>Side-by-side test view</b>
-    <span>Local testing only. Staff on the left, a family on the right. Each side signs in separately.</span></div>
+    <span>Local testing only. Every student and family here is made up. Pick who to view as on each side. Keep only one copy of this page open.</span></div>
   <div class="wrap" id="wrap"></div>
   <script>
     // The two frames use different addresses for this same server (localhost vs
@@ -30,10 +35,36 @@
     // signed in as staff on the left and as a parent on the right at once.
     const port = location.port || '5173';
     const local = ['localhost', '127.0.0.1'].includes(location.hostname);
-    document.getElementById('wrap').innerHTML = local
-      ? `<div class="pane staff"><h2>Staff tracker</h2><iframe src="http://localhost:${port}/" title="Staff tracker"></iframe></div>
-         <div class="pane family"><h2>Family portal (phone width)</h2><iframe src="http://127.0.0.1:${port}/portal.html" title="Family portal"></iframe></div>`
-      : '<p style="padding:20px">This page only works on a local test server.</p>';
+    const VIEWS = {
+      staff: { host: 'localhost', to: 'staff', title: 'Staff tracker', people: [
+        ['Shay', 'shay@example.org', 'Logs applications, OKs transcripts, confirms interviews, sets who has which role.'],
+        ['Josh', 'josh@example.org', 'Admissions communications, interviewer, review committee. No financial aid information.'],
+        ['Tara', 'tara@example.org', 'Interviewer, head of school (veto), aid committee. Sees students she interviews and complete files.'],
+        ['Board member', 'board.a@example.org', 'Review committee only. Sees complete files.'],
+        ['Health staff', 'nurse@example.org', 'Health records only.'],
+      ] },
+      family: { host: '127.0.0.1', to: 'portal', title: 'Family portal (phone width)', people: [
+        ['Just applied', 'morgan.rivera@example.com', 'Avery Rivera, grade 9: application in, transcript still needed.'],
+        ['Missing a piece', 'jordan.okafor@example.com', 'Riley Okafor, grade 11: parent answers and interview times missing.'],
+        ['Interviewed', 'casey.lindqvist@example.com', 'Quinn Lindqvist, grade 10: tour and interview done, waiting for a decision.'],
+        ['Admitted', 'alex.santos@example.com', 'Jamie Santos, grade 9: admitted, working through enrollment.'],
+      ] },
+    };
+    const wrap = document.getElementById('wrap');
+    if (!local) wrap.innerHTML = '<p style="padding:20px">This page only works on a local test server.</p>';
+    else {
+      wrap.innerHTML = Object.entries(VIEWS).map(([k, v]) => `<div class="pane ${k}"><h2>${v.title}</h2>
+        <div class="who">${v.people.map((p, i) => `<button data-k="${k}" data-i="${i}">${p[0]}</button>`).join('')}</div>
+        <p class="hint" id="hint-${k}"></p><iframe id="f-${k}" title="${v.title}"></iframe></div>`).join('');
+      const show = (k, i) => {
+        const v = VIEWS[k]; const [, email, hint] = v.people[i];
+        wrap.querySelectorAll(`[data-k=${k}]`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.i === String(i))));
+        document.getElementById(`hint-${k}`).textContent = hint;
+        document.getElementById(`f-${k}`).src = `http://${v.host}:${port}/demo-signin.html?to=${v.to}&email=${encodeURIComponent(email)}&t=${Date.now()}`;
+      };
+      wrap.onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) show(b.dataset.k, Number(b.dataset.i)); };
+      show('staff', 0); show('family', 0);
+    }
   </script>
 </body>
 </html>

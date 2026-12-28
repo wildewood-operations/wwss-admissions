@@ -71,6 +71,8 @@ This runs on its own separate emulators and temp folder, so it never touches the
 - **Conflicts of interest** block voting in the rules. Hiding a conflicted file from the board is a display setting.
 - **2-step verification** needs Firebase Authentication upgraded to Identity Platform (free tier is fine). Use TOTP (an authenticator app) to avoid SMS charges.
 
+- **Logging applications** is admin only (Shay). Admissions communications can edit an applicant once it's logged, but not create one.
+
 ## Email
 
 Emails queue in `emailQueue` and the `onEmailQueued` function sends them. The default is **simulated**: rendered and logged in **Email > Sent log** with a preview, but not delivered. To go live (ask Shay first, per spec 13):

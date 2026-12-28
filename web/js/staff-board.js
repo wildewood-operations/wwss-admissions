@@ -138,7 +138,7 @@ function renderRows() {
 
   if (!state.applicants.size) {
     wrap.innerHTML = `<div class="panel"><h3>No Applications Yet</h3><p class="muted">Applications are due Feb 1.
-      ${canEdit() ? 'Log the first one with <a href="#new">New application</a>.' : ''}</p></div>`;
+      ${state.has('admin') ? 'Log the first one with <a href="#new">New application</a>.' : ''}</p></div>`;
     return;
   }
   const keep = {};
@@ -261,7 +261,7 @@ function detailHtml(a) {
       <section><h3>Phases</h3><div class="phase-grid">${PHASES.map((p) => `
         <div class="phase-card"><h5><span class="dot ${phaseStatus(a, p, state.settings)}" style="width:12px;height:12px"></span>${esc(p.label)}</h5>
         <ul>${activeSteps(p, state.settings).map((s) => `<li class="${stepStatus(a, p.key, s.key)}">${esc(s.label)}</li>`).join('')}</ul></div>`).join('')}
-      </div><p class="small muted">Click a dot on the row to change a step.</p></section>
+      </div>${ed ? '<p class="small muted">Click a dot on the row to change a step.</p>' : ''}</section>
       <section><h3>Still Needed from the Family</h3>${missing.length ? `<ul class="small">${missing.map((m) => `<li>${esc(m.label)}</li>`).join('')}</ul>` : '<p class="small">Nothing. Round 2 due ' + esc(fmtDate(a.round2?.dueDate)) + '.</p>'}
         <p class="small muted">Round 2 due ${esc(fmtDate(a.round2?.extensionUntil || a.round2?.dueDate))}${a.round2?.extensionUntil ? ' (extended)' : ''}</p>
         ${ed ? `<label class="small">Extend to <input type="date" id="d-ext" value="${esc(a.round2?.extensionUntil ?? '')}" style="width:auto"></label>` : ''}</section>
@@ -285,7 +285,7 @@ function detailHtml(a) {
         </div></section>` : ''}
     </div>
     <div>
-      <section><h3>Documents</h3>${sub.docs.length ? `<ul class="small">${sub.docs.map((d) => `<li>
+      <section><h3>Documents</h3>${!ed ? '<p class="small muted">Reading documents from this page isn\'t switched on for your role yet.</p>' : sub.docs.length ? `<ul class="small">${sub.docs.map((d) => `<li>
         <button class="btn link" data-open="${esc(d.storagePath ?? '')}">${esc(CATEGORY[d.category] ?? d.category)}: ${esc(d.fileName ?? 'file')}</button>
         <span class="muted">${esc(ts(d.at))}</span>
         ${d.reviewStatus === 'needsChanges' ? '<span class="badge bad">Sent back</span>' : ''}

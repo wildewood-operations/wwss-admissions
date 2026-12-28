@@ -14,7 +14,7 @@ import { logActivity } from './staff-board.js';
 import { fmtDate, fmtDateTime } from './shared/dates.js';
 import { HEALTH_ITEMS, CONSENT_FORMS, latestConsent, consentStatus } from './shared/enrollment.js';
 
-const V = { list: [], forms: {}, open: null, docs: [], consents: [], health: null, unsubs: [], detail: [] };
+const V = { ready: false, list: [], forms: {}, open: null, docs: [], consents: [], health: null, unsubs: [], detail: [] };
 const isHealth = () => state.has('healthStaff');
 const isComms = () => state.has('admin', 'admissionsComms');
 const warn = (e) => console.warn('enrollment', e.code, e.message);
@@ -23,7 +23,7 @@ const rows = (s) => s.docs.map((d) => ({ id: d.id, ...d.data() }));
 /** Stops every live listener. Called when leaving the page and at sign-out. */
 export function stopEnrollment() {
   [...V.unsubs, ...V.detail].forEach((u) => u());
-  Object.assign(V, { list: [], open: null, docs: [], consents: [], health: null, unsubs: [], detail: [] });
+  Object.assign(V, { ready: false, list: [], open: null, docs: [], consents: [], health: null, unsubs: [], detail: [] });
 }
 
 export function renderEnrollment(root) {
@@ -34,7 +34,7 @@ export function renderEnrollment(root) {
   if (!V.unsubs.length) {
     V.unsubs = [
       onSnapshot(query(collection(db, 'enrollments'), where('open', '==', true)), (s) => {
-        V.list = rows(s).sort((a, b) => a.lastName.localeCompare(b.lastName)); draw();
+        V.ready = true; V.list = rows(s).sort((a, b) => a.lastName.localeCompare(b.lastName)); draw();
       }, warn),
       onSnapshot(collection(db, 'consentForms'), (s) => { V.forms = Object.fromEntries(s.docs.map((d) => [d.id, d.data()])); draw(); }, warn),
     ];
@@ -72,6 +72,7 @@ const CONSENT_KEYS = CONSENT_FORMS.map((f) => `consent_${f.key}`);
 function draw() {
   const el = $('#enr');
   if (!el) return;
+  if (!V.ready) { el.innerHTML = '<p class="muted">Loading…</p>'; return; }
   if (!V.list.length) {
     el.innerHTML = '<div class="panel"><h3>No Open Checklists Yet</h3><p class="muted">A family\'s checklist opens on its own when an admitted decision is released.</p></div>';
     return;
