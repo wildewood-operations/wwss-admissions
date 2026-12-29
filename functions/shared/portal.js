@@ -5,6 +5,7 @@ import { computeMissingItems } from './completeness.js';
 import { isDone } from './phases.js';
 import { fmtDate, fmtDateTime } from './dates.js';
 import { enrollmentIsOpen } from './enrollment.js';
+import { recordsFrom, transcriptState } from './records.js';
 
 export const TRACKER = ['Application', 'Documents', 'Tour & Interview', 'Decision', 'Enroll'];
 
@@ -13,10 +14,13 @@ export function buildPortal(applicantId, a, settings = {}) {
   const missing = computeMissingItems(a, settings);
   const interviewAt = a.interview?.confirmedAt ?? null;
   const released = a.decision?.released === true;
+  const interviewed = isDone(a, 'interview', 'completed');
+  const transcript = transcriptState(a);
+  const waiting = missing.length === 0 && transcript !== 'done'; // on the school or on our check
 
   let stage = 0;
   if (missing.length === 0) stage = 1;
-  if (missing.length === 0 && isDone(a, 'interview', 'completed')) stage = 2;
+  if (missing.length === 0 && !waiting && interviewed) stage = 2;
   if (released) stage = 3;
   const enrolling = enrollmentIsOpen(a);
   if (enrolling) stage = 4;
@@ -29,8 +33,11 @@ export function buildPortal(applicantId, a, settings = {}) {
   else if (released) statusLine = 'Your admission decision is ready.';
   else if (missing.length && interviewAt) statusLine = `We received your application. Next: send the items below by ${fmtDate(round2Due)}, and your tour and interview on ${fmtDateTime(interviewAt)}.`;
   else if (missing.length) statusLine = `We received your application. Next: send the items below by ${fmtDate(round2Due)}.`;
-  else if (interviewAt && !isDone(a, 'interview', 'completed')) statusLine = `Your file is complete. Next: your tour and interview on ${fmtDateTime(interviewAt)}.`;
-  else if (isDone(a, 'interview', 'completed')) statusLine = 'Your file is complete and your interview is done. Decisions are released on March 10.';
+  else if (waiting) {
+    statusLine = `${transcript === 'checking' ? 'We have the school records and are checking them.' : "You've done your part. We're getting the transcript from the school."}${
+      interviewAt && !interviewed ? ` Your tour and interview: ${fmtDateTime(interviewAt)}.` : ''}`;
+  } else if (interviewAt && !interviewed) statusLine = `Your file is complete. Next: your tour and interview on ${fmtDateTime(interviewAt)}.`;
+  else if (interviewed) statusLine = 'Your file is complete and your interview is done. Decisions are released on March 10 at about 4 pm.';
   else statusLine = "Your file is complete. We're confirming one of the interview times you gave us.";
 
   return {
@@ -43,6 +50,10 @@ export function buildPortal(applicantId, a, settings = {}) {
     tracker: TRACKER,
     statusLine,
     missingItems: missing,
+    transcript,
+    recordsFrom: recordsFrom(a),
+    interviewDone: interviewed,
+    late: a.late === true,
     round2DueDate: round2Due,
     extensionUntil: a.round2?.extensionUntil ?? null,
     interview: {

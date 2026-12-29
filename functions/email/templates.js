@@ -30,7 +30,9 @@ You now have a family portal where you can see where things stand, upload docume
 
 [Open your family portal]({{portalUrl}})
 
-We'll send a separate note about the next materials we need.
+{{lateNote}}
+
+We'll send a separate note about the next step.
 
 Warmly,
 The Wildewood Admissions Team`,
@@ -38,20 +40,38 @@ The Wildewood Admissions Team`,
 
   round2Request: {
     stage: 'round2', stream: 'admissions', mode: 'auto',
-    subject: 'Next step for {{studentFirst}}: transcripts by {{round2Due}}',
+    subject: 'Next step for {{studentFirst}}: sign the records release',
     body: `Dear {{guardianNames}},
 
-To complete {{studentFirst}}'s file, please send us the following by {{round2Due}}:
+Please do this first in your family portal, by {{round2Due}}:
 
 {{round2Items}}
 
-The easiest way is to upload them in your family portal. You can take a photo with your phone or upload a PDF.
+[Open your family portal]({{portalUrl}})
 
-[Upload in the portal]({{portalUrl}})
-
-If your current school sends transcripts directly, they can email them to ${BRAND.admissionsEmail}.
+{{transcriptNote}}
 
 Warmly,
+The Wildewood Admissions Team`,
+  },
+
+  // Goes to the student's school, only after the parent signs the release.
+  transcriptRequest: {
+    stream: 'admissions', mode: 'auto',
+    subject: 'Transcript request for {{studentName}}',
+    body: `To the records office at {{school}},
+
+{{studentName}} is applying to Wildewood Secondary School. Please send us the official transcript for {{years}}, including the current year so far, by {{due}}.
+
+Please email it to ${BRAND.admissionsEmail}, or mail it to ${BRAND.address}. If you need anything else to release these records, reply to this email or call ${BRAND.phone}.
+
+**Signed release**
+
+{{releaseText}}
+
+Signed electronically by {{signer}} on {{signedOn}}.
+
+Thank you,
 The Wildewood Admissions Team`,
   },
 

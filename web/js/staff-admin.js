@@ -31,6 +31,11 @@ export function renderAdmin(root) {
         <label class="field"><span>Aid tax documents due</span><input type="date" name="aidDeadline" value="${esc(s.aidDeadline ?? '2027-02-15')}"></label>
         <label class="field"><span>Lock target</span><input type="date" name="lockTargetDate" value="${esc(s.lockTargetDate ?? '2027-03-01')}"></label>
         <label class="field"><span>Enrollment deposit due</span><input type="date" name="depositDeadline" value="${esc(s.depositDeadline ?? '')}"></label>
+        <label class="field"><span>Veto window (hours)</span><input type="number" min="1" max="168" name="vetoWindowHours" value="${esc(s.vetoWindowHours ?? 24)}"></label>
+      </div><div class="row">
+        <label class="field"><span>Deposit amount ($)</span><input type="number" min="0" name="depositAmount" value="${esc(s.depositAmount ?? 500)}"></label>
+        <label class="field"><span>Deposit refundable until</span><input type="date" name="depositRefundUntil" value="${esc(s.depositRefundUntil ?? '2027-06-01')}"></label>
+        <label class="check" style="flex:1 1 260px"><input type="checkbox" name="depositTermsFinal" ${s.depositTermsFinal ? 'checked' : ''}> Deposit terms are final: show them to families</label>
       </div><div class="row">
         <label class="field"><span>Family portal URL</span><input type="text" name="portalUrl" value="${esc(s.portalUrl ?? '')}"></label>
         <label class="field"><span>Staff tracker URL</span><input type="text" name="trackerUrl" value="${esc(s.trackerUrl ?? '')}"></label>
@@ -78,6 +83,10 @@ export function renderAdmin(root) {
     data.inquiryReminderDates = f.elements.inquiryReminderDates.value.split(',').map((x) => x.trim()).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x));
     data.applicationUrl = f.elements.applicationUrl.value.trim();
     data.staffIdleMinutes = Math.min(240, Math.max(5, Number(f.elements.staffIdleMinutes.value) || 30));
+    data.vetoWindowHours = Math.min(168, Math.max(1, Number(f.elements.vetoWindowHours.value) || 24));
+    data.depositAmount = Math.max(0, Number(f.elements.depositAmount.value) || 0);
+    data.depositRefundUntil = f.elements.depositRefundUntil.value;
+    data.depositTermsFinal = f.elements.depositTermsFinal.checked;
     data.recsEnabled = f.elements.recsEnabled.checked;
     data.emailSendingEnabled = f.elements.emailSendingEnabled.checked;
     if (data.emailSendingEnabled && !s.emailSendingEnabled

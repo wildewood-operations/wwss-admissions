@@ -9,7 +9,7 @@ import { ref, uploadBytes } from 'firebase/storage';
 import { db, storage } from './fb.js';
 import { $, $$, esc, toast } from './dom.js';
 import { fmtDate } from './shared/dates.js';
-import { HEALTH_ITEMS, CONSENT_FORMS, latestConsent, consentStatus } from './shared/enrollment.js';
+import { HEALTH_ITEMS, CONSENT_FORMS, RELEASE, latestConsent, consentStatus } from './shared/enrollment.js';
 
 const E = { lists: new Map(), forms: {}, email: null };
 const of = (name, k) => (E.lists.get(`${name}/${k.familyId}`) ?? []).filter((d) => d.applicantId === k.applicantId || d.id === k.applicantId);
@@ -37,6 +37,28 @@ const BADGE = { done: ['ok', 'Done'], review: ['warn', 'Received, being checked'
 const badge = (s) => (BADGE[s] ? `<span class="badge ${BADGE[s][0]}">${BADGE[s][1]}</span>` : '');
 const uploadBtn = (kind, label = 'Upload') => `<label class="btn small">${label}<input type="file" class="hidden" data-enroll-upload="${kind}" accept="application/pdf,image/*,.docx"></label>`;
 const row = (label, sub, right) => `<div class="need"><div><div>${label}</div>${sub ? `<div class="due">${sub}</div>` : ''}</div><div class="need-actions">${right}</div></div>`;
+
+/** The records release: a card at the very top until it is signed, then a line under Documents. */
+export function release(k) {
+  const form = E.forms[RELEASE];
+  const c = latestConsent(of('consents', k), RELEASE);
+  const st = consentStatus(form, c);
+  if (st === 'agreed') {
+    return { top: '', line: `<div class="need"><div>${esc(form.title)}<div class="due">Signed by ${esc(c.signerName)}, ${esc(fmtDate(c.signedAt))}</div></div>
+      <button class="btn small" data-consent="${RELEASE}">View</button></div>` };
+  }
+  return { line: '', top: `<div class="card start"><h2>Start Here: Records Release</h2>
+    <p>${k.recordsFrom === 'family' ? 'Please read and sign this before anything else.' : `We need your signature before we can ask ${esc(k.firstName)}'s school for the transcript.`}</p>
+    ${st === 'notReady' ? '<p class="small muted">This form is coming soon. Please check back.</p>'
+    : `<button class="btn primary" data-consent="${RELEASE}">Read and Sign</button>`}</div>` };
+}
+
+/** Deposit terms stay hidden until the admin marks them final. */
+function depositTerms(s) {
+  if (s.depositTermsFinal !== true || !s.depositAmount) return 'The amount and how to pay are in your contract';
+  return [`$${esc(Number(s.depositAmount).toLocaleString('en-US'))}`, 'counts toward tuition',
+    s.depositRefundUntil ? `refundable until ${esc(fmtDate(s.depositRefundUntil))}` : ''].filter(Boolean).join(', ');
+}
 
 export function enrollmentCard(k, settings) {
   const e = of('enrollments', k)[0];
@@ -82,21 +104,21 @@ export function enrollmentCard(k, settings) {
     <h3 class="group">Contract and Deposit</h3>
     ${row('Enrollment contract', returned('contract') || (s.contract === 'todo' ? 'We\'ll send you the contract. Sign it, then upload it here.' : ''),
     `${badge(s.contract)}${s.contract === 'todo' ? uploadBtn('contract', 'Upload signed copy') : ''}`)}
-    ${row('Deposit', [due, s.deposit === 'done' ? '' : 'The amount and how to pay are in your contract'].filter(Boolean).join('. '), badge(s.deposit) || '<span class="badge">Not received yet</span>')}
+    ${row('Deposit', [due, s.deposit === 'done' ? '' : depositTerms(settings)].filter(Boolean).join('. '), badge(s.deposit) || '<span class="badge">Not received yet</span>')}
     <h3 class="group">Health Records</h3>
     <p class="small muted">Only staff responsible for student health can see these. They have no part in admission decisions.</p>
     ${HEALTH_ITEMS.map(healthRow).join('')}
-    <h3 class="group">Consent Forms</h3>
+    ${CONSENT_FORMS.length ? '<h3 class="group">Consent Forms</h3>' : ''}
     ${CONSENT_FORMS.some((f) => E.forms[f.key]?.required === false) ? '<p class="small muted">Declining an optional form never affects your student\'s enrollment.</p>' : ''}
     ${CONSENT_FORMS.map(consentRow).join('')}</div>`;
 }
 
 export function wireEnrollment(k) {
+  $$('[data-consent]').forEach((b) => b.onclick = () => consentDialog(k, b.dataset.consent));
   const card = $('#enrollment');
   if (!card) return;
   $$('[data-enroll-upload]', card).forEach((i) => i.addEventListener('change', () => upload(k, i)));
   $$('[data-health]', card).forEach((b) => b.onclick = () => healthDialog(k));
-  $$('[data-consent]', card).forEach((b) => b.onclick = () => consentDialog(k, b.dataset.consent));
   $('[data-nomeds]', card)?.addEventListener('click', () => saveHealth(k, { medicationNone: true }));
 }
 
@@ -179,7 +201,7 @@ function consentDialog(k, key) {
   const form = E.forms[key];
   const last = latestConsent(of('consents', k), key);
   const d = openDialog(`<form><h2>${esc(form.title)}</h2>
-    <p class="small muted">For ${esc(k.firstName)} ${esc(k.lastName)} · Version ${esc(form.version)} · ${form.required ? 'Required to enroll' : 'Optional'}</p>
+    <p class="small muted">For ${esc(k.firstName)} ${esc(k.lastName)} · Version ${esc(form.version)} · ${key === RELEASE ? 'Required for every application' : form.required ? 'Required to enroll' : 'Optional'}</p>
     ${last ? `<p class="small">Current answer: <b>${last.decision === 'agreed' ? 'Agreed' : 'Declined'}</b> by ${esc(last.signerName)}, ${esc(fmtDate(last.signedAt))} (version ${esc(last.formVersion)})</p>` : ''}
     <div class="consent-text">${esc(form.body)}</div>
     <label class="check"><input type="radio" name="decision" value="agreed" required> I agree</label>

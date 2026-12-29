@@ -3,9 +3,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeRound1Complete, computeFileComplete, computeMissingItems } from '../functions/shared/completeness.js';
+import { shouldRequestTranscript, transcriptState, transcriptYears } from '../functions/shared/records.js';
+import { buildPortal } from '../functions/shared/portal.js';
+import { needsAttention } from '../functions/shared/attention.js';
 
 const done = { status: 'done' };
 const round1 = () => ({
+  releaseSigned: true,
   phases: {
     application: {
       steps: {
@@ -62,11 +66,46 @@ describe('File complete', () => {
 describe('Missing items', () => {
   it('a missing section becomes a family request', () => {
     const a = round1(); a.phases.application.steps.secHistory = { status: 'notStarted' };
-    assert.deepEqual(computeMissingItems(a, {}).map((m) => m.key), ['application.secHistory', 'round2.transcripts']);
+    assert.deepEqual(computeMissingItems(a, {}).map((m) => m.key), ['application.secHistory']);
   });
   it('recommendations are only requested when switched on', () => {
     assert.ok(!computeMissingItems(round1(), {}).some((m) => m.key === 'round2.recs'));
     assert.ok(computeMissingItems(round1(), { recsEnabled: true }).some((m) => m.key === 'round2.recs'));
+  });
+});
+
+describe('Records release and transcripts', () => {
+  const keys = (a) => computeMissingItems(a, {}).map((m) => m.key);
+  const ready = (extra = {}) => ({ ...round1(), gradeApplyingFor: 10, schoolEmail: 'records@example.org', ...extra });
+  it('the release is the first thing a family owes', () => {
+    const a = ready({ releaseSigned: false }); a.phases.application.steps.secHistory = { status: 'notStarted' };
+    assert.deepEqual(keys(a), ['round2.release', 'application.secHistory']);
+  });
+  it('no request goes to a school before the release is signed', () => {
+    assert.equal(shouldRequestTranscript(ready({ releaseSigned: false })), false);
+    assert.equal(shouldRequestTranscript(ready()), true);
+  });
+  it('waits for a school address, and asks only once', () => {
+    assert.equal(transcriptState(ready({ schoolEmail: '' })), 'needsSchoolEmail');
+    assert.equal(shouldRequestTranscript(withSteps(ready(), 'round2', { requested: done })), false);
+  });
+  it('a homeschool family sends its own records and no school is asked', () => {
+    const a = ready({ recordsFrom: 'family' });
+    assert.equal(shouldRequestTranscript(a), false);
+    assert.deepEqual(keys(a), ['round2.transcripts']);
+  });
+  it('asks for grade 8 and every high school year so far', () => {
+    assert.deepEqual([9, 10, 11, 12].map(transcriptYears), ['grade 8', 'grades 8 and 9', 'grades 8 through 10', 'grades 8 through 11']);
+  });
+  it('the portal never calls a file complete while the transcript is still coming', () => {
+    const a = withSteps(withSteps(ready(), 'round2', { requested: done }), 'interview', { completed: done });
+    assert.doesNotMatch(buildPortal('x', a).statusLine, /file is complete/);
+    assert.match(buildPortal('x', withSteps(a, 'round2', { transcripts: done })).statusLine, /file is complete/);
+  });
+  it('the admin is told when a school address is missing', () => {
+    const list = (o) => needsAttention([{ id: 'a', ...ready({ schoolEmail: '' }) }], [], {}, new Date(), o).map((x) => x.kind);
+    assert.ok(list({ transcriptChecker: true }).includes('schoolEmailNeeded'));
+    assert.ok(!list({}).includes('schoolEmailNeeded'));
   });
 });
 

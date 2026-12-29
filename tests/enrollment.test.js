@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { enrollmentChecklist, enrollmentIsOpen, ALL_CONSENT_FORMS, CONSENT_FORMS } from '../functions/shared/enrollment.js';
+import { enrollmentChecklist, enrollmentIsOpen, ALL_CONSENT_FORMS, CONSENT_FORMS, PORTAL_FORMS } from '../functions/shared/enrollment.js';
 import { lockBlockers } from '../functions/shared/lock.js';
 
 const forms = Object.fromEntries(ALL_CONSENT_FORMS.map((f) => [f.key, { version: 1, minVersion: 1, required: f.required }]));
@@ -14,12 +14,12 @@ const full = () => ({
 
 describe('Enrollment checklist', () => {
   it('is complete when everything is in', () => assert.equal(enrollmentChecklist(full()).complete, true));
-  it('asks only for the records release; Canopy forms never hold up enrollment', () => {
-    assert.deepEqual(CONSENT_FORMS.map((f) => f.key), ['recordsRelease']);
-    const d = full(); delete d.asked;
-    d.forms = { recordsRelease: forms.recordsRelease }; d.consents = [sign('recordsRelease')];
+  it('has no consent forms: the release is signed first, the rest are in Canopy', () => {
+    assert.deepEqual(PORTAL_FORMS.map((f) => f.key), ['recordsRelease']);
+    assert.deepEqual(CONSENT_FORMS, []);
+    const d = full(); delete d.asked; d.forms = {}; d.consents = [];
     const list = enrollmentChecklist(d);
-    assert.equal(list.complete, true); assert.equal('consent_media' in list.items, false);
+    assert.equal(list.complete, true); assert.ok(!Object.keys(list.items).some((k) => k.startsWith('consent_')));
   });
   it('declining every optional form does not block enrollment', () => {
     const d = full();

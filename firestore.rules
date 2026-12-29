@@ -128,7 +128,9 @@ service cloud.firestore {
         && !request.resource.data.keys().hasAny(['aidApplicant', 'aidInterest', 'aid']);
       allow update: if isComms()
         && !request.resource.data.keys().hasAny(['aidApplicant', 'aidInterest', 'aid'])
-        && (isAdmin() || transcriptStep(request.resource.data) == transcriptStep(resource.data));
+        && (isAdmin() || (transcriptStep(request.resource.data) == transcriptStep(resource.data)
+              // Where records come from, and which school gets the request, is the admin's call.
+              && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['recordsFrom', 'schoolEmail'])));
       allow delete: if isAdmin();
     }
 
@@ -153,6 +155,9 @@ service cloud.firestore {
         || (isGuardianOf(request.resource.data.familyId)
             && applicantData(request.resource.data.applicantId).familyId == request.resource.data.familyId
             && request.resource.data.category in famCats()
+            // Schools send transcripts. Families send records only when they have no school to ask.
+            && (request.resource.data.category != 'transcript'
+                || applicantData(request.resource.data.applicantId).get('recordsFrom', 'school') == 'family')
             && request.resource.data.uploadedBy == email()
             && request.resource.data.reviewStatus == 'received');
       // Only the admin OKs a transcript (quality check). Anyone in admissions can send one back.
@@ -292,7 +297,10 @@ service cloud.firestore {
       function validConsent() {
         let d = request.resource.data;
         return d.keys().hasOnly(['applicantId', 'familyId', 'form', 'formVersion', 'decision', 'signerName', 'signerEmail', 'signedAt'])
-          && isEnrollingGuardian(d.applicantId, d.familyId)
+          // The records release is signed first, long before enrollment opens.
+          && (d.form == 'recordsRelease'
+                ? isGuardianOf(d.familyId) && applicantData(d.applicantId).familyId == d.familyId
+                : isEnrollingGuardian(d.applicantId, d.familyId))
           && d.signerEmail == email()
           && d.signerName is string && d.signerName.size() >= 3 && d.signerName.size() <= 120
           && d.signedAt == request.time

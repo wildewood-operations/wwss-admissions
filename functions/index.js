@@ -11,7 +11,8 @@ import { defineSecret } from 'firebase-functions/params';
 import { deriveApplicantFields, computeMissingItems } from './shared/completeness.js';
 import { buildPortal } from './shared/portal.js';
 import { needsAttention } from './shared/attention.js';
-import { enrollmentChecklist, enrollmentIsOpen } from './shared/enrollment.js';
+import { enrollmentChecklist, enrollmentIsOpen, latestConsent, consentStatus, RELEASE } from './shared/enrollment.js';
+import { recordsFrom, shouldRequestTranscript, transcriptYears } from './shared/records.js';
 import { fmtDate, isoDay, addDays, inQuietHours } from './shared/dates.js';
 import { BRAND, TEMPLATES, fill, bodyToHtml, bodyToText, wrapHtml } from './email/templates.js';
 import { deliver } from './email/provider.js';
@@ -33,6 +34,7 @@ async function getSettings() {
     aidApplicationDeadline: '2027-02-01',
     aidDeadline: '2027-02-15',
     lockTargetDate: '2027-03-01',
+    vetoWindowHours: 24,
     recsEnabled: false,
     emailSendingEnabled: false,
     portalUrl: 'http://localhost:5173/portal.html',
@@ -74,10 +76,41 @@ async function enqueue(templateKey, { id, to, vars = {}, applicantId = null, fam
       status: tpl.mode === 'auto' ? 'queued' : 'pendingApproval',
       to, vars, applicantId, familyId, createdBy, createdAt: FieldValue.serverTimestamp(),
     });
+    return true;
   } catch (e) {
     if (e.code !== 6 /* ALREADY_EXISTS */) throw e;
+    return false;
   }
 }
+
+/** The family's current, valid signature on the records release, or null. */
+async function signedRelease(applicantId) {
+  const [form, consents] = await Promise.all([
+    db.doc(`consentForms/${RELEASE}`).get(), db.collection('consents').where('applicantId', '==', applicantId).get(),
+  ]);
+  const c = latestConsent(consents.docs.map((d) => d.data()), RELEASE);
+  return consentStatus(form.data(), c) === 'agreed' ? c : null;
+}
+
+/** Emails the school. Only called when shouldRequestTranscript() says so, i.e. after the release is signed. */
+async function requestTranscript(id, a, consent, settings) {
+  // What the school reads must be the wording this parent actually signed.
+  const signed = (await db.doc(`consentForms/${RELEASE}/versions/${consent.formVersion}`).get()).data();
+  if (!signed) throw new Error(`Records release version ${consent.formVersion} is missing`);
+  const plain = (s) => String(s ?? '').replace(/[[\]()*]/g, ''); // typed by families: no links or formatting
+  const sent = await enqueue('transcriptRequest', {
+    id: `${id}_transcriptRequest_${a.schoolEmail.replace(/[^a-z0-9]/gi, '_')}`,
+    to: [a.schoolEmail], applicantId: id, familyId: a.familyId,
+    vars: {
+      studentName: plain(`${a.firstName} ${a.lastName}`), school: plain(a.currentSchool), years: transcriptYears(a.gradeApplyingFor),
+      due: fmtDate(a.round2?.dueDate ?? settings.round2Deadline), signer: plain(consent.signerName),
+      signedOn: `${fmtDate(consent.signedAt)}, ${isoDay(consent.signedAt.toDate()).slice(0, 4)}`, releaseText: signed.body,
+    },
+  });
+  if (sent) await logActivity(id, 'transcriptRequested', { to: a.schoolEmail });
+}
+
+const studentSchool = (a) => a.currentSchool || "your student's school";
 
 // ---------------------------------------------------------------- applicants
 
@@ -99,12 +132,32 @@ export const onApplicantWritten = onDocumentWritten('applicants/{id}', async (ev
     // and late applicants still get at least two weeks.
     const twoWeeks = addDays(new Date(), 14);
     const dueDate = settings.round2Deadline > twoWeeks ? settings.round2Deadline : twoWeeks;
-    updates.round2 = { ...(after.round2 ?? {}), requestedAt: FieldValue.serverTimestamp(), dueDate, recsRequired: !!settings.recsEnabled };
-    updates['phases.round2.steps.requested'] = { status: 'done', at: Timestamp.now(), by: 'system' };
+    updates.round2 = { ...(after.round2 ?? {}), dueDate, recsRequired: !!settings.recsEnabled };
     updates['phases.application.steps.inviteSent'] = { status: 'done', at: Timestamp.now(), by: 'system' };
   }
 
-  const derived = deriveApplicantFields(after, settings);
+  // Never trust the stored flag: read the signature itself every time.
+  const consent = await signedRelease(id);
+  const received = after.receivedAt?.toDate?.();
+  const current = {
+    ...after, releaseSigned: !!consent, late: !!received && isoDay(received) > settings.appDeadline,
+    round2: { ...(after.round2 ?? {}), ...(updates.round2 ?? {}) },
+  };
+  const setRound2 = (key, status) => {
+    if ((after.phases?.round2?.steps?.[key]?.status ?? 'notStarted') === status) return;
+    updates[`phases.round2.steps.${key}`] = { status, at: Timestamp.now(), by: 'system' };
+    current.phases = { ...current.phases, round2: { steps: { ...(current.phases?.round2?.steps ?? {}), [key]: { status } } } };
+  };
+  setRound2('release', consent ? 'done' : 'notStarted');
+  if (recordsFrom(after) === 'family') setRound2('requested', 'na');
+  // A corrected school address, or a switch back to school records, needs a fresh request.
+  else if (before && (before.schoolEmail !== after.schoolEmail || recordsFrom(before) === 'family')) setRound2('requested', 'notStarted');
+  if (shouldRequestTranscript(current)) {
+    await requestTranscript(id, current, consent, settings);
+    setRound2('requested', 'done');
+  }
+
+  const derived = { ...deriveApplicantFields(current, settings), releaseSigned: current.releaseSigned, late: current.late };
   for (const [k, v] of Object.entries(derived)) {
     if (JSON.stringify(after[k]) !== JSON.stringify(v)) updates[k] = v;
   }
@@ -119,7 +172,7 @@ export const onApplicantWritten = onDocumentWritten('applicants/{id}', async (ev
     await event.data.after.ref.update(updates);
   }
 
-  const merged = { ...after, ...derived, round2: { ...(after.round2 ?? {}), ...(updates.round2 ?? {}) } };
+  const merged = { ...current, ...derived };
   await db.doc(`portal/${id}`).set(buildPortal(id, merged, settings));
   await syncEnrollment(id);
 
@@ -132,18 +185,22 @@ export const onApplicantWritten = onDocumentWritten('applicants/{id}', async (ev
   const vars = {
     guardianNames, studentFirst: after.preferredName || after.firstName, grade: after.gradeApplyingFor,
     portalUrl: settings.portalUrl, round2Due: fmtDate(updates.round2.dueDate),
+    lateNote: derived.late ? 'We are still accepting applications while seats are open. Because this one came in after our deadline, financial aid may be limited.' : '',
   };
   const common = { to, applicantId: id, familyId: after.familyId };
 
   await enqueue('applicationReceived', { ...common, id: `${id}_applicationReceived`, vars });
 
-  const r2 = computeMissingItems(after, settings).filter((m) => m.key.startsWith('round2.'));
+  const r2 = computeMissingItems(current, settings).filter((m) => m.key.startsWith('round2.'));
   await enqueue('round2Request', {
     ...common, id: `${id}_round2Request`,
-    vars: { ...vars, round2Items: r2.map((m) => `- ${m.label}`).join('\n') || '- Transcripts / report cards' },
+    vars: { ...vars, round2Items: r2.map((m) => `- ${m.label}`).join('\n') || '- Nothing right now',
+      transcriptNote: recordsFrom(current) === 'family'
+        ? 'You can upload your homeschool plan and progress reports in the portal.'
+        : `Once the release is signed, we'll ask ${studentSchool(current)} for the transcript (${transcriptYears(after.gradeApplyingFor)}). You don't need to send it.` },
   });
 
-  const sections = computeMissingItems(after, settings).filter((m) => m.key.startsWith('application.'));
+  const sections = computeMissingItems(current, settings).filter((m) => m.key.startsWith('application.'));
   if (sections.length) {
     await enqueue('missingSections', {
       ...common, id: `${id}_missingSections`,
@@ -189,11 +246,9 @@ async function syncEnrollment(id) {
       items: list.items, outstanding: list.outstanding, complete: list.complete,
     });
     const updates = {};
-    for (const [key, isDone] of [['health', list.healthDone], ['consents', list.consentsDone]]) {
-      const status = isDone ? 'done' : 'notStarted';
-      if ((a.phases?.enrollment?.steps?.[key]?.status ?? 'notStarted') !== status) {
-        updates[`phases.enrollment.steps.${key}`] = { status, at: Timestamp.now(), by: 'system' };
-      }
+    const status = list.healthDone ? 'done' : 'notStarted';
+    if ((a.phases?.enrollment?.steps?.health?.status ?? 'notStarted') !== status) {
+      updates['phases.enrollment.steps.health'] = { status, at: Timestamp.now(), by: 'system' };
     }
     if (Object.keys(updates).length) tx.update(appRef, updates);
   });
@@ -204,11 +259,17 @@ export const onHealthRecordWritten = onDocumentWritten('healthRecords/{id}', (ev
 export const onConsentSigned = onDocumentCreated('consents/{id}', async (event) => {
   const c = event.data.data();
   await syncEnrollment(c.applicantId);
+  // Saving the applicant makes onApplicantWritten check the signature and ask the school.
+  if (c.form === RELEASE) await db.doc(`applicants/${c.applicantId}`).update({ updatedAt: FieldValue.serverTimestamp() });
   await logActivity(c.applicantId, 'consentSigned', { form: c.form, decision: c.decision, version: c.formVersion }, c.signerEmail);
 });
 
 // Publishing a form (or making it optional) can change every open checklist.
-export const onConsentFormPublished = onDocumentWritten('consentForms/{key}', async () => {
+export const onConsentFormPublished = onDocumentWritten('consentForms/{key}', async (event) => {
+  if (event.params.key === RELEASE) {
+    const live = await db.collection('applicants').where('archived', '==', false).get();
+    for (const d of live.docs) await d.ref.update({ updatedAt: FieldValue.serverTimestamp() });
+  }
   const open = await db.collection('enrollments').where('open', '==', true).get();
   for (const d of open.docs) await syncEnrollment(d.id);
 });
@@ -259,7 +320,7 @@ export const onEnrollmentDocumentWritten = onDocumentWritten('enrollmentDocument
 
 // ---------------------------------------------------------------- uploads
 
-const UPLOAD_STEP = { transcript: ['round2', 'transcripts'], iep: ['round2', 'iep'], recommendation: ['round2', 'recs'] };
+const UPLOAD_STEP = { transcript: ['round2', 'transcripts'], iep: ['interview', 'iep'], recommendation: ['round2', 'recs'] };
 
 export const onDocumentUploaded = onDocumentCreated('documents/{docId}', async (event) => {
   const d = event.data.data();

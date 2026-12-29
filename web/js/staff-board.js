@@ -3,12 +3,13 @@
 import {
   doc, updateDoc, addDoc, collection, query, where, onSnapshot, orderBy, serverTimestamp, deleteField, Timestamp,
 } from 'firebase/firestore';
-import { ref, getBlob } from 'firebase/storage';
+import { ref, getBlob, uploadBytes } from 'firebase/storage';
 import { db, storage } from './fb.js';
 import { $, $$, esc, toast } from './dom.js';
 import { state, rerender } from './staff.js';
 import { PHASES, PHASE_BY_KEY, activeSteps, phaseStatus, stepStatus, progressPercent, DECISIONS } from './shared/phases.js';
 import { computeMissingItems } from './shared/completeness.js';
+import { recordsFrom, transcriptState, transcriptYears } from './shared/records.js';
 import { fmtDate, fmtDateTime } from './shared/dates.js';
 import { CATEGORY, activityText, personName } from './labels.js';
 
@@ -136,6 +137,11 @@ function renderRows() {
   const rows = [...state.applicants.values()].filter(passes)
     .sort((x, y) => (x.lastName ?? '').localeCompare(y.lastName ?? '') || (x.firstName ?? '').localeCompare(y.firstName ?? ''));
 
+  // Aid-only members have no applicant list: need-blind keeps files closed until the lock.
+  if (state.roles.length === 1 && state.has('aidCommittee')) {
+    wrap.innerHTML = `<div class="panel"><h3>Financial Aid Files Aren't Open Yet</h3><p class="muted">Aid files stay closed until admission decisions are locked. They'll appear here once the financial aid pages are ready.</p></div>`;
+    return;
+  }
   if (!state.applicants.size) {
     wrap.innerHTML = `<div class="panel"><h3>No Applications Yet</h3><p class="muted">Applications are due Feb 1.
       ${state.has('admin') ? 'Log the first one with <a href="#new">New application</a>.' : ''}</p></div>`;
@@ -245,6 +251,24 @@ function ensureDetailData(a) {
   watch(query(collection(db, 'activity'), where('applicantId', '==', a.id), orderBy('at', 'desc')), 'activity');
 }
 
+const TRANSCRIPT = {
+  needsRelease: ['warn', 'Waiting for the parent to sign the release'], needsFamily: ['warn', 'Waiting for the family\u2019s records'],
+  needsSchoolEmail: ['bad', 'Add the school\u2019s records email'], readyToRequest: ['', 'Request is going out'],
+  requested: ['warn', 'Requested from the school'], checking: ['warn', 'Received, waiting for your OK'], done: ['ok', 'Received and OK\u2019d'],
+};
+
+function recordsHtml(a) {
+  const [cls, text] = TRANSCRIPT[transcriptState(a)];
+  const home = recordsFrom(a) === 'family';
+  return `<section><h3>School Records</h3>
+    <p class="small">Records release: ${a.releaseSigned ? '<span class="badge ok">Signed</span>' : '<span class="badge warn">Not signed yet</span>'}<br>
+      ${home ? 'Homeschool plan and progress reports' : `Transcript (${esc(transcriptYears(a.gradeApplyingFor))})`}: <span class="badge ${cls}">${esc(!state.has('admin') && cls === 'warn' ? text.replace('your OK', 'admin OK') : text)}</span></p>
+    ${state.has('admin') ? `<div class="row"><label class="field"><span>Records come from</span><select id="d-from"><option value="school">The school or district</option><option value="family" ${home ? 'selected' : ''}>The family (homeschool)</option></select></label>
+      <label class="field"><span>School's records email</span><input type="email" id="d-schoolemail" value="${esc(a.schoolEmail ?? '')}"></label></div>
+      <button class="btn small" id="d-records">Save Records Details</button>` : ''}
+    ${canEdit() ? '<label class="btn small">Add a Transcript We Received<input type="file" class="hidden" id="d-transcript" accept="application/pdf,image/*,.docx"></label>' : ''}</section>`;
+}
+
 function detailHtml(a) {
   ensureDetailData(a);
   const pct = progressPercent(a, state.settings);
@@ -265,6 +289,7 @@ function detailHtml(a) {
       <section><h3>Still Needed from the Family</h3>${missing.length ? `<ul class="small">${missing.map((m) => `<li>${esc(m.label)}</li>`).join('')}</ul>` : '<p class="small">Nothing. Round 2 due ' + esc(fmtDate(a.round2?.dueDate)) + '.</p>'}
         <p class="small muted">Round 2 due ${esc(fmtDate(a.round2?.extensionUntil || a.round2?.dueDate))}${a.round2?.extensionUntil ? ' (extended)' : ''}</p>
         ${ed ? `<label class="small">Extend to <input type="date" id="d-ext" value="${esc(a.round2?.extensionUntil ?? '')}" style="width:auto"></label>` : ''}</section>
+      ${recordsHtml(a)}
       <section><h3>Tour and Interview</h3>
         <p class="small">${a.interview?.confirmedAt ? `Confirmed: <b>${esc(fmtDateTime(a.interview.confirmedAt))}</b>` : 'Not confirmed yet.'}</p>
         ${state.has('admin') ? `
@@ -325,8 +350,45 @@ function wireDetail(a) {
     }
   });
   if (!canEdit()) return;
+  $('#d-records')?.addEventListener('click', async () => {
+    const input = $('#d-schoolemail');
+    if (!input.reportValidity()) return;
+    try {
+      await updateDoc(doc(db, 'applicants', a.id), { recordsFrom: $('#d-from').value, schoolEmail: input.value.trim().toLowerCase(), updatedAt: serverTimestamp() });
+      await logActivity(a.id, 'recordsUpdated');
+      toast(a.releaseSigned ? 'Saved' : 'Saved. The request goes out once the release is signed.');
+    } catch (e) { toast(`Not saved: ${e.message}`); }
+  });
+  $('#d-transcript')?.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) { toast('That file is over 25 MB.'); return; }
+    toast('Uploading\u2026', 60000);
+    try {
+      const path = `families/${a.familyId}/applicants/${a.id}/transcript/${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`;
+      await uploadBytes(ref(storage, path), file, { contentType: file.type || 'application/octet-stream' });
+      await addDoc(collection(db, 'documents'), {
+        familyId: a.familyId, applicantId: a.id, category: 'transcript', storagePath: path, fileName: file.name,
+        contentType: file.type, size: file.size, uploadedBy: state.email, at: serverTimestamp(), reviewStatus: 'received',
+      });
+      toast('Added. It still needs the admin\u2019s OK.');
+    } catch (err) { toast(`Not added: ${err.message}`, 6000); }
+  });
   $$('[data-needs]').forEach((b) => b.onclick = async () => {
     const d = sub.docs.find((x) => x.id === b.dataset.needs);
+    if (d.category === 'transcript' && recordsFrom(a) === 'school') {
+      // The school has to fix this, so the family isn't emailed.
+      const why = prompt('What is wrong with this transcript? This is saved as an internal note. Contact the school for a new copy.');
+      if (!why?.trim()) return;
+      await updateDoc(doc(db, 'documents', d.id), { reviewStatus: 'needsChanges', reviewNote: '', reviewedBy: state.email, reviewedAt: serverTimestamp() });
+      await addDoc(collection(db, 'notes'), {
+        applicantId: a.id, familyId: a.familyId, visibility: 'internal', authorEmail: state.email, at: serverTimestamp(),
+        body: `Transcript "${d.fileName}" needs a new copy from the school: ${why.trim()}`,
+      });
+      await logActivity(a.id, 'documentNeedsChanges', { category: d.category, docId: d.id });
+      toast('Marked. Ask the school for a new copy.');
+      return;
+    }
     const note = prompt(`What does the family need to fix about "${d.fileName}"? This message goes to the family by email and appears in their portal.`,
       d.category === 'transcript' ? 'The transcript is hard to read. Could you upload a clearer photo or a PDF?' : '');
     if (!note?.trim()) return;
@@ -366,6 +428,8 @@ function wireDetail(a) {
     await updateDoc(doc(db, 'applicants', a.id), {
       'interview.confirmedAt': Timestamp.fromDate(when), 'interview.status': 'confirmed',
       'interview.confirmedBy': state.email,
+      // Every interviewer attends every interview (decided Dec 29, 2026).
+      'interview.interviewerEmails': state.staff.filter((s) => s.active && (s.roles ?? []).includes('interviewer')).map((s) => s.id),
       'phases.interview.steps.confirmed': { status: 'done', at: serverTimestamp(), by: state.email },
       updatedAt: serverTimestamp(),
     });

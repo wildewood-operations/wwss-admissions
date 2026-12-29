@@ -20,18 +20,24 @@ export const HEALTH_ITEMS = [
  * 'portal' forms are on the enrollment checklist; 'canopy' forms cover life at
  * school and are signed in Canopy before the first day. If Canopy isn't ready
  * in time, changing 'canopy' to 'portal' brings a form back here.
+ * `when: 'start'` forms come first, right after an application is logged; the
+ * rest wait for the enrollment checklist.
  * `required` is only the starting value; the admin sets it when publishing.
  */
+export const RELEASE = 'recordsRelease';
 export const ALL_CONSENT_FORMS = [
-  { key: 'recordsRelease', label: 'Records release', required: true, signedIn: 'portal' },
+  { key: RELEASE, label: 'Records Release', required: true, signedIn: 'portal', when: 'start' },
   { key: 'aiData', label: 'AI and student data', required: false, signedIn: 'canopy' },
   { key: 'media', label: 'Photos and media', required: false, signedIn: 'canopy' },
   { key: 'trips', label: 'Off-site trips', required: false, signedIn: 'canopy' },
   { key: 'transportation', label: 'Transportation', required: false, signedIn: 'canopy' },
 ];
 
-/** The forms families sign here, during enrollment. */
-export const CONSENT_FORMS = ALL_CONSENT_FORMS.filter((f) => f.signedIn === 'portal');
+/** Every form signed in the portal, at any point. */
+export const PORTAL_FORMS = ALL_CONSENT_FORMS.filter((f) => f.signedIn === 'portal');
+
+/** The forms on the enrollment checklist (none right now). */
+export const CONSENT_FORMS = PORTAL_FORMS.filter((f) => f.when !== 'start');
 
 const ADMITTED = ['admitted', 'admittedWithAid'];
 

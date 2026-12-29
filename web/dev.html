@@ -26,7 +26,7 @@
   </style>
 </head>
 <body>
-  <div class="bar"><b>Side-by-side test view</b>
+  <div class="bar"><b>Side-by-Side Test View</b>
     <span>Local testing only. Every student and family here is made up. Pick who to view as on each side. Keep only one copy of this page open.</span></div>
   <div class="wrap" id="wrap"></div>
   <script>
@@ -36,16 +36,18 @@
     const port = location.port || '5173';
     const local = ['localhost', '127.0.0.1'].includes(location.hostname);
     const VIEWS = {
-      staff: { host: 'localhost', to: 'staff', title: 'Staff tracker', people: [
+      staff: { host: 'localhost', to: 'staff', title: 'Staff Tracker', people: [
         ['Shay', 'shay@example.org', 'Logs applications, OKs transcripts, confirms interviews, sets who has which role.'],
         ['Josh', 'josh@example.org', 'Admissions communications, interviewer, review committee. No financial aid information.'],
         ['Tara', 'tara@example.org', 'Interviewer, head of school (veto), aid committee. Sees students she interviews and complete files.'],
-        ['Board member', 'board.a@example.org', 'Review committee only. Sees complete files.'],
-        ['Health staff', 'nurse@example.org', 'Health records only.'],
+        ['Board Member', 'board.a@example.org', 'Review committee only. Sees complete files.'],
+        ['Aid Committee', 'aid@example.org', 'Mockup of what this view could look like. It is not built yet, and the families and amounts are made up.', '/demo-aid.html'],
+        ['Health Staff', 'nurse@example.org', 'Health records only.'],
       ] },
-      family: { host: '127.0.0.1', to: 'portal', title: 'Family portal (phone width)', people: [
-        ['Just applied', 'morgan.rivera@example.com', 'Avery Rivera, grade 9: application in, transcript still needed.'],
-        ['Missing a piece', 'jordan.okafor@example.com', 'Riley Okafor, grade 11: parent answers and interview times missing.'],
+      family: { host: '127.0.0.1', to: 'portal', title: 'Family Portal (Phone Width)', people: [
+        ['Just Applied', 'morgan.rivera@example.com', 'Avery Rivera, grade 9: just applied. Signing the records release sends the transcript request to the school.'],
+        ['Missing a Piece', 'jordan.okafor@example.com', 'Riley Okafor, grade 11: parent answers and interview times missing.'],
+        ['Homeschool', 'robin.bennett@example.com', 'Sky Bennett, grade 10: homeschooled, so the family sends the plan and progress reports.'],
         ['Interviewed', 'casey.lindqvist@example.com', 'Quinn Lindqvist, grade 10: tour and interview done, waiting for a decision.'],
         ['Admitted', 'alex.santos@example.com', 'Jamie Santos, grade 9: admitted, working through enrollment.'],
       ] },
@@ -57,10 +59,10 @@
         <div class="who">${v.people.map((p, i) => `<button data-k="${k}" data-i="${i}">${p[0]}</button>`).join('')}</div>
         <p class="hint" id="hint-${k}"></p><iframe id="f-${k}" title="${v.title}"></iframe></div>`).join('');
       const show = (k, i) => {
-        const v = VIEWS[k]; const [, email, hint] = v.people[i];
+        const v = VIEWS[k]; const [, email, hint, mockup] = v.people[i];
         wrap.querySelectorAll(`[data-k=${k}]`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.i === String(i))));
         document.getElementById(`hint-${k}`).textContent = hint;
-        document.getElementById(`f-${k}`).src = `http://${v.host}:${port}/demo-signin.html?to=${v.to}&email=${encodeURIComponent(email)}&t=${Date.now()}`;
+        document.getElementById(`f-${k}`).src = mockup ? `http://${v.host}:${port}${mockup}` : `http://${v.host}:${port}/demo-signin.html?to=${v.to}&email=${encodeURIComponent(email)}&t=${Date.now()}`;
       };
       wrap.onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) show(b.dataset.k, Number(b.dataset.i)); };
       show('staff', 0); show('family', 0);

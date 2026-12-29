@@ -168,6 +168,7 @@ body.portal main { max-width: 680px; padding: 14px; }
 
 /* ---------- enrollment checklist and pop-up forms ---------- */
 .portal .card h3.group { font-size: 15px; margin: 18px 0 2px; }
+.portal .card.start { border: 2px solid var(--accent); }
 .need-actions { display: flex; gap: 6px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
 .btn.small { padding: 5px 10px; font-size: 13px; white-space: nowrap; }
 .form-dialog { width: min(560px, calc(100vw - 24px)); max-height: 90vh; overflow: auto; border: 1px solid var(--line); border-radius: 14px; padding: 20px; background: var(--panel); color: var(--ink); }

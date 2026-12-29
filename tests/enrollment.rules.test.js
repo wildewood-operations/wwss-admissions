@@ -112,6 +112,13 @@ describe('Consents', () => {
     await assertFails(sign(P.parentA, { signerName: '' }));
     await assertFails(sign(P.parentA, { signerEmail: P.parentB }));
   });
+  it('the records release can be signed before enrollment opens; other forms cannot', async () => {
+    const early = { applicantId: 'appC', familyId: 'famB' };
+    await assertSucceeds(sign(P.parentB, { ...early, form: 'recordsRelease', formVersion: 2 }));
+    await assertFails(sign(P.parentB, early));
+    await assertFails(sign(P.parentA, { ...early, form: 'recordsRelease', formVersion: 2 }));
+    await assertFails(sign(P.parentA, { applicantId: 'appC', form: 'recordsRelease', formVersion: 2 }));
+  });
   it('another family and staff cannot sign', async () => { await assertFails(sign(P.parentB)); await assertFails(sign(P.shay)); });
   it('signatures can never be changed or deleted', async () => {
     for (const who of [P.parentA, P.shay]) {

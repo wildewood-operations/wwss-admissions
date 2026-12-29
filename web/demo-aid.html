@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>WWSS: Aid Committee Mockup</title>
+  <link rel="icon" type="image/png" href="img/favicon.png">
+  <link rel="stylesheet" href="css/app.css">
+  <!-- A picture of what the aid committee view could be, for dev.html. It only
+       shows on a local test server. Everything is made up; nothing is read from
+       or saved to the database. -->
+  <style>
+    .mock { background: #fff3d6; color: #5a3d00; padding: 8px 20px; font-size: 14px; display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
+    .mock .btn { background: #fff; color: #1d2730; border-color: #c9a75c; }
+    .mock .btn[aria-pressed=true] { background: var(--navy); border-color: var(--navy); color: #fff; }
+    main { max-width: 1000px; }
+    .panel { margin-bottom: 16px; }
+    .money { display: flex; gap: 10px 36px; flex-wrap: wrap; margin-bottom: 12px; }
+    .money b { display: block; font: 600 24px var(--serif); font-variant-numeric: tabular-nums; }
+    .bar { height: 12px; }
+    .over { color: var(--danger); }
+    .bar.over > i { background: var(--danger); }
+    .sofar { color: color-mix(in srgb, var(--done) 75%, var(--ink)); font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+    .sofar input, #students { width: 64px; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 4px 8px; }
+    .scroll { overflow-x: auto; margin-bottom: 16px; }
+    .board td.n, .board th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px 32px; }
+    .line { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+    .line b { font-variant-numeric: tabular-nums; }
+    h4 { margin: 0 0 4px; font-size: 15px; }
+    .amt { display: block; margin-top: 12px; }
+    .set { display: flex; gap: 8px; margin: 4px 0 8px; }
+    .set input { width: 130px; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 10px; }
+  </style>
+</head>
+<body>
+  <header class="topbar"><div class="inner">
+    <span class="brand"><img src="img/logo-horizontal-white.png" alt="Wildewood Secondary School"><span>Financial Aid</span></span>
+    <div class="spacer"></div><span class="who">Aid Committee Member (test)</span>
+  </div></header>
+  <div class="mock"><b>Mockup</b><span>Made-up families and amounts. Nothing here is saved.</span>
+    <span><button class="btn small" data-lock="0">Before the Lock</button> <button class="btn small" data-lock="1">After the Lock</button></span></div>
+  <main id="app"></main>
+  <script>
+    const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+    const TUITION = 42000, AID_SHARE = 0.10; // about 10% of tuition goes to aid
+    let students = 20, apps = 14; // apps is an example; the real page would count them
+    const DOCS = ['Aid Application', 'Tax Return, Parent 1', 'Tax Return, Parent 2', 'W-2 Forms'];
+    const F = [
+      { n: 'Jamie Santos', g: 9, pay: 24000, docs: 4, others: [18000, 16000], why: 'One income this year. A younger sibling starts high school in 2029.' },
+      { n: 'Noa Feld', g: 10, pay: 12000, docs: 4, others: [28000, 24000], why: 'A parent changed jobs in the fall, so last year’s taxes look higher than today’s income.' },
+      { n: 'Eli Marsh', g: 11, pay: 33000, docs: 4, others: [9000, 9000], why: 'The family asked for help with the gap only.' },
+      { n: 'Priya Dane', g: 9, pay: 2000, docs: 3, others: [38000, 30000], why: 'Two children in school. Shay is waiting on the W-2 forms.' },
+    ].map((f) => ({ ...f, mine: null, award: null }));
+    let locked = true, open = 0;
+    const usd = (n) => '$' + n.toLocaleString('en-US');
+    const need = (f) => TUITION - f.pay;
+    // Average of the three suggestions, to the nearest $100.
+    const average = (f) => Math.round((f.others[0] + f.others[1] + f.mine) / 300) * 100;
+    const line = (label, value) => `<div class="line"><span>${label}</span><b>${value}</b></div>`;
+    const amount = (f, label, value, action, button) => `<label for="amt" class="small muted amt">${label}</label>
+      <div class="set"><input id="amt" type="number" min="0" max="${need(f)}" step="500" value="${value}"><button class="btn primary" data-${action}>${button}</button></div>`;
+
+    function status(f) {
+      if (f.award != null) return ['ok', 'Award Recorded'];
+      if (f.docs < DOCS.length) return ['warn', 'Missing Papers'];
+      return ['', f.mine != null ? 'Ready to Decide' : 'Needs Your Suggestion'];
+    }
+    function nextStep(f) {
+      if (f.docs < DOCS.length) return '<p class="small">You can’t suggest an amount until all papers are in.</p>';
+      if (f.mine == null) return amount(f, 'Your suggested award', need(f), 'send', 'Send Suggestion');
+      if (f.award == null) return amount(f, 'Final award (starts at the average, change it if you need to)', average(f), 'award', 'Record Award');
+      return line('Final award', usd(f.award)) + line('Family still needs to find', usd(need(f) - f.award))
+        + '<p><button class="btn small" data-undo>Change Award</button></p>';
+    }
+    function detail(f) {
+      const hidden = (t) => `<span class="muted small">${t}</span>`;
+      return `<div class="panel"><h2>${f.n}, Grade ${f.g}</h2><div class="two">
+        <section><h4>What the Family Can Pay</h4>
+          ${line('Tuition', usd(TUITION))}${line('Family can pay', usd(f.pay))}${line('Need', usd(need(f)))}
+          <p class="small">${f.why}</p>
+          <h4>Papers</h4>
+          ${DOCS.map((d, i) => `<div class="line small"><span>${d}</span><span class="badge ${i < f.docs ? 'ok' : 'warn'}">${i < f.docs ? 'Checked' : 'Still Needed'}</span></div>`).join('')}
+          <p class="small muted">Every time someone opens a file, the system records who and when.</p></section>
+        <section><h4>Committee Suggestions</h4>
+          ${['Tara', 'Board Treasurer'].map((p, i) => `<div class="line"><span>${p}</span>${f.mine == null ? hidden('Hidden until you send yours') : `<b>${usd(f.others[i])}</b>`}</div>`).join('')}
+          <div class="line"><span>You</span>${f.mine == null ? hidden('Not sent yet') : `<b>${usd(f.mine)}</b>`}</div>
+          ${nextStep(f)}</section></div></div>`;
+    }
+
+    // Applications can't raise the budget past the students we plan to enroll.
+    const soFar = () => `<p class="sofar"><label>Applications so far <input id="apps" type="number" min="0" max="200" value="${apps}"></label> ${apps < students
+      ? `If they all enrolled, the aid budget would be ${usd(Math.round(apps * TUITION * AID_SHARE))}`
+      : `Enough to fill all ${students} places, so the aid budget would be ${usd(Math.round(students * TUITION * AID_SHARE))}`}</p>`;
+
+    function draw() {
+      document.querySelectorAll('[data-lock]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.lock === '1') === locked)));
+      const app = document.getElementById('app');
+      if (!locked) {
+        app.innerHTML = `<div class="panel"><h2>Aid Files Are Closed</h2>
+          <p>Admission decisions aren’t locked yet. Until they are, the committee can’t see who asked for aid, how many did, or any amounts.</p>
+          <p class="muted">After the lock (about March 1), files open for admitted students only.</p>${soFar()}</div>`;
+        return;
+      }
+      const spent = F.reduce((s, f) => s + (f.award ?? 0), 0), total = F.reduce((s, f) => s + need(f), 0), budget = Math.round(students * TUITION * AID_SHARE), left = budget - spent, short = total - budget;
+      const over = left < 0 ? 'over' : '';
+      app.innerHTML = `<div class="panel"><h2>Aid Budget</h2><div class="money">
+          <span><b>${usd(budget)}</b>Planned budget</span><span><b>${usd(spent)}</b>Awarded so far</span>
+          <span class="${over}"><b>${usd(Math.abs(left))}</b>${over ? 'Over budget' : 'Left'}</span><span><b>${usd(total)}</b>Total need</span></div>
+          <div class="bar ${over}"><i style="width:${Math.min(100, spent / budget * 100)}%"></i></div>
+          <p style="margin-bottom:6px"><label>Students we expect <input id="students" type="number" min="1" max="60" value="${students}"></label> × ${usd(TUITION)} tuition × 10%</p>${soFar()}
+          <p class="small muted" style="margin-bottom:0">${short > 0 ? `In this example, families need ${usd(short)} more than the budget, so more families get partial awards.` : 'In this example, the budget covers everyone’s need.'}</p></div>
+        <div class="scroll"><table class="board"><thead><tr><th>Admitted Student</th><th class="n">Can Pay</th><th class="n">Need</th><th>Status</th><th class="n">Award</th></tr></thead><tbody>
+        ${F.map((f, i) => `<tr class="applicant ${i === open ? 'expanded' : ''}" data-open="${i}"><td><button class="btn link name">${f.n}</button> <span class="small muted">Grade ${f.g}</span></td>
+          <td class="n">${usd(f.pay)}</td><td class="n">${usd(need(f))}</td><td><span class="badge ${status(f)[0]}">${status(f)[1]}</span></td>
+          <td class="n">${f.award != null ? usd(f.award) : '–'}</td></tr>`).join('')}</tbody></table></div>${detail(F[open])}`;
+    }
+    document.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-lock],[data-open],[data-send],[data-award],[data-undo]');
+      if (!t || !LOCAL) return;
+      const f = F[open];
+      const typed = () => Math.max(0, Math.min(need(f), Math.round(Number(document.getElementById('amt').value) || 0)));
+      if ('lock' in t.dataset) locked = t.dataset.lock === '1';
+      else if ('open' in t.dataset) open = Number(t.dataset.open);
+      else if ('send' in t.dataset) f.mine = typed();
+      else if ('award' in t.dataset) f.award = typed();
+      else f.award = null;
+      draw();
+    });
+    document.addEventListener('change', (e) => {
+      const n = Math.round(Number(e.target.value) || 0);
+      if (e.target.id === 'students') students = Math.max(1, Math.min(60, n));
+      else if (e.target.id === 'apps') apps = Math.max(0, Math.min(200, n));
+      else return;
+      draw();
+    });
+    if (LOCAL) draw();
+    else document.body.innerHTML = '<p style="padding:20px">This page only works on a local test server.</p>';
+  </script>
+</body>
+</html>

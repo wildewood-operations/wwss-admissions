@@ -61,16 +61,17 @@ This runs on its own separate emulators and temp folder, so it never touches the
   - the family it belongs to
 - **Aid document bytes** are never readable from Storage by staff. Staff view them through the `openAidDocument` function, which re-checks the gate, writes `accessLog`, and returns the file for in-browser display.
 - **Families** read `portal/{applicantId}`, a family-safe copy the server writes. They never read `applicants`, so internal notes, tags, votes and next actions can't leak.
-- **Enrollment** opens per student only after an admitted decision is released. The server then creates `enrollments/{applicantId}`, which holds "done" / "to do" and nothing else. Until it exists, the rules refuse health records, contracts and consents, so none of that can reach the school before the decision.
+- **Enrollment** opens per student only after an admitted decision is released. The server then creates `enrollments/{applicantId}`, which holds "done" / "to do" and nothing else. Until it exists, the rules refuse health records, contracts and enrollment consents, so none of that can reach the school before the decision. The records release is the one exception: it is signed first.
 - **Health records** (`healthRecords`, and `enrollmentDocuments` with group `health`) are readable only by the family and people with the **Health records** role (`healthStaff`). The admin role alone doesn't open them.
 - **Signed contracts** (group `contract`) are readable by the family and the admin only, because they show tuition and aid amounts.
 - Staff open both through the `openEnrollmentDocument` function, which writes `accessLog`. There is no direct Storage read.
-- **Consents** are append-only. Each stores the signer's typed name and sign-in email, the server's time and the form version. A change of mind is a new record. The wording of every version is kept in `consentForms/{key}/versions`. Only forms marked `signedIn: 'portal'` in `functions/shared/enrollment.js` are on the checklist (records release). Media, trips, transportation and AI are planned for Canopy; changing the marker brings one back here.
+- **Consents** are append-only. Each stores the signer's typed name and sign-in email, the server's time and the form version. A change of mind is a new record. The wording of every version is kept in `consentForms/{key}/versions`. Only forms marked `signedIn: 'portal'` in `functions/shared/enrollment.js` are signed here (just the records release, marked `when: 'start'` so it comes before everything else). Media, trips, transportation and AI are planned for Canopy; changing the marker brings one back here.
 - **The lock** (Admin > Need-Blind Lock) refuses to run while any applicant has no decision or an open veto window. That pre-check is in the web app; what the lock opens and freezes is enforced by the rules.
 - **Logs are append-only.** `activity` (staff actions) and `accessLog` / `aidActivity` (aid views). Josh can't see the aid logs.
 - **Conflicts of interest** block voting in the rules. Hiding a conflicted file from the board is a display setting.
 - **2-step verification** needs Firebase Authentication upgraded to Identity Platform (free tier is fine). Use TOTP (an authenticator app) to avoid SMS charges.
 
+- **Records release and transcripts** (decided Dec 29, 2026; logic in `functions/shared/records.js`). The release is the first thing a parent does. Once it's signed, the server emails the address in `schoolEmail` for grade 8 and every high school year so far. The server re-checks the signature every time; no request can go out without one. Families can't upload transcripts unless the admin sets `recordsFrom: 'family'` (homeschool). Only the admin can change either field. **The release must be published in Admin before the first family gets an invite.**
 - **Logging applications** is admin only (Shay). Admissions communications can edit an applicant once it's logged, but not create one.
 
 ## Email
@@ -122,12 +123,12 @@ After enrollment closes and any aid appeal window ends:
 
 ## Rolling over to next cycle
 
-Change the dates on `settings/cycle` (`cycle`, `appDeadline`, `round2Deadline`, `aidApplicationDeadline`, `aidDeadline`, `lockTargetDate`, `decisionReleaseAt`, `depositDeadline`), set `admissionLocked: false`, and archive last cycle's applicants. A rollover script comes in a later phase.
+Change the dates on `settings/cycle` (`cycle`, `appDeadline`, `round2Deadline`, `aidApplicationDeadline`, `aidDeadline`, `lockTargetDate`, `decisionReleaseAt`, `depositDeadline`, `depositRefundUntil`), check `vetoWindowHours` and the deposit terms, set `admissionLocked: false`, and archive last cycle's applicants. A rollover script comes in a later phase.
 
 ## What's next (spec section 12)
 
 - Phase 2 (Jan 15): aid interest question and uploads in the portal, Shay's aid document check view, aid emails
 - Phase 3 (Jan 30): interview scheduling, .ics invites, reminders, notes form
-- Phase 4 (Feb 20): committee accounts and guidelines, voting UI, veto, aid committee view (the lock button is built). The rules for these are already in place and tested.
+- Phase 4 (Feb 20): committee accounts and guidelines, voting UI (three votes; the Head of School breaks ties), veto (24 hours, `vetoWindowHours`), aid committee view (the lock button is built). The rules for these are already in place and tested.
 - Phase 5 (Mar 5): decision letters and the scheduled Mar 10 release
 - Phase 6 (Mar 10): enrollment (checklist, health records and consents are built; the welcome steps and Canopy hand-off are left)

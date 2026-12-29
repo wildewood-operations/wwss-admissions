@@ -33,10 +33,10 @@ export const PHASES = [
   {
     key: 'round2', label: 'Round 2 Materials', short: 'R2',
     steps: [
-      { key: 'requested', label: 'Requested' },
+      { key: 'release', label: 'Records release signed', auto: true },
+      { key: 'requested', label: 'Transcript requested from the school' },
       { key: 'transcripts', label: 'Transcripts received and OK\'d' },
       { key: 'recs', label: 'Recommendations received', onlyIf: 'recsEnabled' },
-      { key: 'iep', label: 'IEP / 504 shared (optional)', optional: true },
     ],
   },
   {
@@ -46,12 +46,15 @@ export const PHASES = [
       { key: 'reminder', label: 'Reminder sent' },
       { key: 'completed', label: 'Tour and interview completed' },
       { key: 'notes', label: 'Interview notes entered' },
+      { key: 'iep', label: 'IEP / 504 asked about (next step)' },
+      { key: 'reference', label: 'Teacher or mentor reference asked for' },
     ],
   },
   {
     key: 'review', label: 'Review', short: 'Rev',
     steps: [
       { key: 'fileComplete', label: 'File complete', auto: true },
+      { key: 'specialist', label: 'Outside specialist weighed in, if needed', optional: true },
       { key: 'votes', label: 'Committee votes in' },
       { key: 'decision', label: 'Committee decision recorded' },
       { key: 'veto', label: "Head of School veto window closed" },
@@ -73,7 +76,7 @@ export const PHASES = [
       { key: 'signed', label: 'Contract signed' },
       { key: 'deposit', label: 'Deposit received' },
       { key: 'health', label: 'Health records received', auto: true },
-      { key: 'consents', label: 'Consent forms answered', auto: true },
+      { key: 'placement', label: 'Placement diagnostic done' },
       { key: 'plan', label: 'Payment plan chosen' },
       { key: 'welcome', label: 'Welcome / onboarding started' },
       { key: 'canopy', label: 'Handed to Canopy' },

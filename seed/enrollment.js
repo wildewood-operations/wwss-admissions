@@ -1,15 +1,18 @@
 // Emulator only: one fake admitted family with an open enrollment checklist, a
 // fake health staff member, and a placeholder records release.
-export async function seedEnrollment({ db, Timestamp, FieldValue, family, applicant, step }) {
-  await db.doc('staff/nurse@example.org').set({
-    email: 'nurse@example.org', name: 'Health Staff (test)', roles: ['healthStaff'], external: false, active: true, accessEndsAt: null,
-  });
-  const forms = [['recordsRelease', 'Records release', true]];
+export async function seedForms({ db, Timestamp }) {
+  const forms = [['recordsRelease', 'Records Release', true]];
   for (const [key, title, required] of forms) {
     const body = `TEST WORDING for "${title}". Not a real form.`;
     await db.doc(`consentForms/${key}/versions/1`).set({ title, body, version: 1, publishedBy: 'shay@example.org', publishedAt: Timestamp.now() });
     await db.doc(`consentForms/${key}`).set({ title, body, version: 1, minVersion: 1, required, updatedAt: Timestamp.now(), updatedBy: 'shay@example.org' });
   }
+}
+
+export async function seedEnrollment({ db, Timestamp, FieldValue, family, applicant, step }) {
+  await db.doc('staff/nurse@example.org').set({
+    email: 'nurse@example.org', name: 'Health Staff (test)', roles: ['healthStaff'], external: false, active: true, accessEndsAt: null,
+  });
   await family('fam-santos', [{ name: 'Alex Santos', email: 'alex.santos@example.com', phone: '', relationship: 'Parent' }]);
   await applicant('app-santos', {
     familyId: 'fam-santos', firstName: 'Jamie', lastName: 'Santos', gradeApplyingFor: 9, cohort: '9-10', currentSchool: 'Example Middle School',

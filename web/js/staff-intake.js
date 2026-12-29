@@ -1,6 +1,6 @@
 // "New application" intake (spec section 6): attach the PDF, enter key fields,
 // tick the section checklist. Saving creates the family portal account and the
-// server sends the received / Round 2 / missing-sections emails.
+// server sends the received / records release / missing-sections emails.
 //
 // Need-blind: there is deliberately NO financial aid question here. Families
 // answer it in the portal, where Josh can't see the answer (spec 5.1).
@@ -28,7 +28,7 @@ export function renderIntake(root) {
   root.dataset.view = 'new';
   root.innerHTML = `<div class="panel" style="max-width:860px;margin:0 auto">
     <h2>New Application</h2>
-    <p class="muted small">Takes about 3 minutes. Saving sends the family their portal invite and the Round 2 request.</p>
+    <p class="muted small">Takes about 3 minutes. Saving sends the family their portal invite and asks them to sign the records release.</p>
     <form id="intake">
       <div class="row">
         <label class="field"><span>Application PDF (scan or emailed PDF)</span><input type="file" name="pdf" accept="application/pdf,image/*" required></label>
@@ -44,6 +44,9 @@ export function renderIntake(root) {
         <label class="field"><span>Birthday</span><input type="date" name="birthday" required></label>
         <label class="field"><span>Grade applying for</span><select name="grade" required><option value="">Choose…</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label>
         <label class="field"><span>Current school</span><input type="text" name="school" required></label>
+      </div><div class="row">
+        <label class="field"><span>School records come from</span><select name="recordsFrom"><option value="school">The school or district</option><option value="family">The family (homeschool or no standard transcript)</option></select></label>
+        <label class="field"><span>School's records email (you can add it later)</span><input type="email" name="schoolEmail" placeholder="Transcript request goes here once the release is signed"></label>
       </div>
       <h3>Family</h3>
       ${guardianFields(1, true)}${guardianFields(2, false)}
@@ -86,7 +89,7 @@ function readForm(f) {
   const times = [1, 2, 3].map((i) => val(f, `t${i}`)).filter(Boolean);
   return {
     first: val(f, 'first'), last: val(f, 'last'), preferred: val(f, 'preferred'), birthday: val(f, 'birthday'),
-    grade: Number(val(f, 'grade')), school: val(f, 'school'), via: val(f, 'via'), receivedOn: val(f, 'receivedOn'),
+    grade: Number(val(f, 'grade')), school: val(f, 'school'), recordsFrom: val(f, 'recordsFrom'), schoolEmail: val(f, 'schoolEmail').toLowerCase(), via: val(f, 'via'), receivedOn: val(f, 'receivedOn'),
     source: val(f, 'source'), openHouse: f.elements.openHouse.checked, guardians, times,
     sections: Object.fromEntries(SECTION_STEPS.map((s) => [s.key, f.elements[s.key].checked])),
     file: f.elements.pdf.files[0],
@@ -147,13 +150,14 @@ async function onSubmit(e) {
       await updateDoc(doc(db, 'families', familyId), { guardianEmails: arrayUnion(...d.guardians.map((g) => g.email)) });
     }
 
-    // 2. Applicant. Creating it triggers the server: Round 2 request + emails.
+    // 2. Applicant. Creating it triggers the server: due date + emails.
     const appRef = doc(collection(db, 'applicants'));
     const step = (ok) => ({ status: ok ? 'done' : 'notStarted', at: serverTimestamp(), by: state.email });
     const now = serverTimestamp();
     await setDoc(appRef, {
       familyId, firstName: d.first, lastName: d.last, lastNameKey: nameKey(d.last), preferredName: d.preferred || null, birthday: d.birthday,
       gradeApplyingFor: d.grade, cohort: cohortFor(d.grade), currentSchool: d.school, priorSchools: [],
+      recordsFrom: d.recordsFrom, schoolEmail: d.schoolEmail,
       iepOr504Shared: false, receivedVia: d.via, receivedAt: Timestamp.fromDate(new Date(`${d.receivedOn}T12:00:00`)),
       loggedBy: state.email,
       phases: {
@@ -190,7 +194,7 @@ async function onSubmit(e) {
     await addDoc(collection(db, 'activity'), {
       applicantId: appRef.id, type: 'applicationLogged', detail: { via: d.via }, actorEmail: state.email, at: serverTimestamp(),
     });
-    toast(`Logged ${d.first} ${d.last}. Invite and Round 2 request are on their way.`, 5000);
+    toast(`Logged ${d.first} ${d.last}. Invite and next steps are on their way.`, 5000);
     state.expanded = appRef.id;
     location.hash = '#board';
   } catch (err) {

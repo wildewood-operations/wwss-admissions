@@ -2,6 +2,7 @@
 // Pure functions: no Firebase imports, so they run in the browser, in Cloud
 // Functions, and in plain unit tests.
 import { SECTION_STEPS, isDone, nameKey } from './phases.js';
+import { recordsFrom, transcriptState } from './records.js';
 
 /**
  * Round 1 complete = application received with all five sections and the
@@ -37,6 +38,10 @@ export function computeFileComplete(applicant, settings = {}) {
  */
 export function computeMissingItems(applicant, settings = {}) {
   const items = [];
+  // Always first: nothing is requested from a school until this is signed.
+  if (!applicant.releaseSigned) {
+    items.push({ key: 'round2.release', label: 'Read and sign the records release', upload: null, due: 'round2' });
+  }
   for (const s of SECTION_STEPS) {
     if (!isDone(applicant, 'application', s.key)) {
       items.push({
@@ -50,9 +55,9 @@ export function computeMissingItems(applicant, settings = {}) {
     items.push({ key: 'application.times', label: 'Three preferred tour and interview times', upload: null, due: 'round2' });
   }
   // A transcript waiting for the admin's OK ('inProgress') is not something the family owes.
-  const transcripts = applicant.phases?.round2?.steps?.transcripts?.status;
-  if (transcripts !== 'done' && transcripts !== 'inProgress') {
-    items.push({ key: 'round2.transcripts', label: 'Transcripts / report cards', upload: 'transcript', due: 'round2' });
+  // The school sends transcripts; only a family without one owes us anything here.
+  if (recordsFrom(applicant) === 'family' && !['done', 'checking'].includes(transcriptState(applicant))) {
+    items.push({ key: 'round2.transcripts', label: 'Homeschool plan and progress reports you gave your district', upload: 'transcript', due: 'round2' });
   }
   if (settings.recsEnabled && !isDone(applicant, 'round2', 'recs')) {
     items.push({ key: 'round2.recs', label: 'Recommendation (sent by your recommender)', upload: null, due: 'round2' });

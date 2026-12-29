@@ -33,7 +33,9 @@ const ACTIVITY = {
   enrollmentReturned: 'Sent back',
   healthRecordViewed: 'Opened the health records page',
   enrolled: 'Marked as enrolled',
-  round2Requested: 'Requested Round 2 materials',
+  round2Requested: 'Sent the family their next steps',
+  transcriptRequested: 'Asked the school for the transcript',
+  recordsUpdated: 'Updated the records details',
 };
 
 const STATUS = { done: 'done', inProgress: 'in progress', notStarted: 'not started', na: 'N/A' };

@@ -3,6 +3,7 @@
 // aid queue is computed separately from /aidFiles (Phase 2).
 import { daysUntil, fmtDate } from './dates.js';
 import { isDone } from './phases.js';
+import { transcriptState } from './records.js';
 
 /**
  * @param {Array<{id:string}&object>} applicants  non-archived applicant docs with id
@@ -33,6 +34,21 @@ export function needsAttention(applicants, pendingUploads, settings = {}, now = 
       items.push({
         applicantId: a.id, kind: 'round2Due', severity: r2Days < 0 ? 'high' : 'medium', sortKey: r2Days,
         label: `${name(a)}: ${a.missingItems.length} item(s) ${r2Days < 0 ? `overdue since ${fmtDate(due)}` : `due ${fmtDate(due)}`}`,
+      });
+    }
+
+    const transcript = transcriptState(a);
+    // Only the admin sets a student's school contact.
+    if (transcriptChecker && transcript === 'needsSchoolEmail') {
+      items.push({
+        applicantId: a.id, kind: 'schoolEmailNeeded', severity: 'medium', sortKey: 40,
+        label: `${name(a)}: release signed. Add the school's records email so the transcript request can go out`,
+      });
+    }
+    if (transcript === 'requested' && r2Days !== null && r2Days <= 3) {
+      items.push({
+        applicantId: a.id, kind: 'transcriptLate', severity: r2Days < 0 ? 'high' : 'medium', sortKey: r2Days,
+        label: `${name(a)}: the school hasn't sent the transcript yet (due ${fmtDate(due)})`,
       });
     }
 

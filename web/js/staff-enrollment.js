@@ -78,12 +78,13 @@ function draw() {
     return;
   }
   const comms = isComms();
-  const cols = comms ? 5 : 2;
-  el.innerHTML = `<table class="board"><thead><tr><th>Student</th>${comms ? '<th>Contract</th><th>Deposit</th>' : ''}<th>Health records</th>${comms ? '<th>Consents</th>' : ''}</tr></thead><tbody>
+  const asksConsents = comms && CONSENT_FORMS.length > 0;
+  const cols = comms ? (asksConsents ? 5 : 4) : 2;
+  el.innerHTML = `<table class="board"><thead><tr><th>Student</th>${comms ? '<th>Contract</th><th>Deposit</th>' : ''}<th>Health records</th>${asksConsents ? '<th>Consents</th>' : ''}</tr></thead><tbody>
     ${V.list.map((e) => `<tr class="applicant ${V.open === e.id ? 'expanded' : ''}" data-enr="${esc(e.id)}">
       <td><div class="name">${esc(e.firstName)} ${esc(e.lastName)}</div><div class="small muted">Grade ${esc(e.grade)}</div>${comms && e.complete ? '<span class="badge ok">Checklist complete</span>' : ''}</td>
       ${comms ? `<td>${pill(e.items.contract)}</td><td>${pill(e.items.deposit)}</td>` : ''}
-      <td>${count(e, HEALTH_KEYS)}</td>${comms ? `<td>${count(e, CONSENT_KEYS)}</td>` : ''}</tr>
+      <td>${count(e, HEALTH_KEYS)}</td>${asksConsents ? `<td>${count(e, CONSENT_KEYS)}</td>` : ''}</tr>
       ${V.open === e.id ? `<tr class="expanded"><td colspan="${cols}">${detail(e)}</td></tr>` : ''}`).join('')}</tbody></table>`;
   $$('[data-enr]', el).forEach((tr) => tr.onclick = () => openStudent(tr.dataset.enr));
   wire(el);
@@ -110,7 +111,7 @@ function detail(e) {
     <section><h3>Enrollment</h3>${a?.enrollment?.status === 'enrolled' ? '<span class="badge ok">Enrolled</span>'
     : `<button class="btn small primary" data-enrolled ${e.complete ? '' : 'disabled'}>Mark enrolled</button> ${e.complete ? '' : `<span class="small muted">${e.outstanding} item(s) left</span>`}`}</section></div>` : '';
 
-  const consents = isComms() ? `<section><h3>Consents</h3><ul class="small">${CONSENT_FORMS.map((f) => {
+  const consents = isComms() && CONSENT_FORMS.length ? `<section><h3>Consents</h3><ul class="small">${CONSENT_FORMS.map((f) => {
     const form = V.forms[f.key];
     const c = latestConsent(V.consents, f.key);
     const st = consentStatus(form, c);

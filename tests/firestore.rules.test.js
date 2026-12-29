@@ -52,11 +52,17 @@ describe('Family uploads', () => {
   beforeEach(async () => { await env.clearFirestore(); await seed(env); });
 
   const meta = (over = {}) => ({
-    familyId: 'famA', applicantId: 'appA', category: 'transcript',
+    familyId: 'famA', applicantId: 'appA', category: 'other',
     uploadedBy: P.parentA, reviewStatus: 'received', ...over,
   });
-  it('can record a transcript upload for their own student', () =>
+  it('can record an upload for their own student', () =>
     assertSucceeds(setDoc(doc(db(P.parentA), 'documents/new1'), meta())));
+  it('cannot send a transcript unless they are the source (homeschool)', async () => {
+    const send = () => setDoc(doc(db(P.parentA), 'documents/newT'), meta({ category: 'transcript' }));
+    await assertFails(send());
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'applicants/appA'), { recordsFrom: 'family' }));
+    await assertSucceeds(send());
+  });
   it("cannot attach a document to another family's student", () =>
     assertFails(setDoc(doc(db(P.parentA), 'documents/new2'), meta({ applicantId: 'appB' }))));
   it('cannot upload a recommendation (recommenders use their own link)', () =>
@@ -316,6 +322,12 @@ describe('Transcript sign-off (admin only)', () => {
     assertFails(setDoc(doc(db(P.josh), 'applicants/appNew'), newApp)));
   it('aid status cannot be written when logging an application, even by Shay', () =>
     assertFails(setDoc(doc(db(P.shay), 'applicants/appNew'), { ...newApp, aidInterest: true })));
+  it('only the admin sets which school gets the transcript request', async () => {
+    for (const change of [{ schoolEmail: 'x@example.org' }, { recordsFrom: 'family' }]) {
+      await assertFails(updateDoc(doc(db(P.josh), 'applicants/appA'), change));
+      await assertSucceeds(updateDoc(doc(db(P.shay), 'applicants/appA'), change));
+    }
+  });
   it('Josh can still edit other steps', () =>
-    assertSucceeds(updateDoc(doc(db(P.josh), 'applicants/appA'), { 'phases.round2.steps.iep': { status: 'done' } })));
+    assertSucceeds(updateDoc(doc(db(P.josh), 'applicants/appA'), { 'phases.interview.steps.iep': { status: 'done' } })));
 });

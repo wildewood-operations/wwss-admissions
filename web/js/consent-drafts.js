@@ -2,9 +2,11 @@
 // published. Families never see a draft. Have the school's attorney review the
 // final text before publishing.
 export const CONSENT_DRAFTS = {
-  recordsRelease: `I authorize my student's current and previous schools to release educational records to Wildewood Secondary School. This includes transcripts, report cards, attendance and discipline records, test results, and any IEP or 504 plan.
+  recordsRelease: `I authorize my student's current and previous schools to release educational records to Wildewood Secondary School as part of my student's application. This includes transcripts and report cards for grade 8 and all of high school.
 
-I understand Wildewood uses these records for placement and support, and shares them only with staff who need them.`,
+This release does not cover an IEP or 504 plan.
+
+I understand Wildewood uses these records to review the application and for placement, and shares them only with the people who need them for that.`,
   aiData: `I give permission for my student to use AI tools chosen by Wildewood Secondary School for schoolwork, with staff guidance.
 
 [List the tools, what student information each one receives, and how long it is kept.]

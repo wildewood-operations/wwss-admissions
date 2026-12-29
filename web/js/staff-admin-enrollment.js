@@ -6,7 +6,7 @@ import { db } from './fb.js';
 import { $, $$, esc, toast } from './dom.js';
 import { state } from './staff.js';
 import { logActivity } from './staff-board.js';
-import { CONSENT_FORMS } from './shared/enrollment.js';
+import { PORTAL_FORMS, RELEASE } from './shared/enrollment.js';
 import { lockBlockers } from './shared/lock.js';
 import { CONSENT_DRAFTS } from './consent-drafts.js';
 
@@ -65,9 +65,9 @@ export function renderConsentForms(el) {
     forms = Object.fromEntries(s.docs.map((d) => [d.id, d.data()]));
     const list = $('#cf-list');
     if (!list) return;
-    list.innerHTML = CONSENT_FORMS.map((f) => {
+    list.innerHTML = PORTAL_FORMS.map((f) => {
       const p = forms[f.key];
-      return `<div class="need"><div>${esc(p?.title ?? f.label)}<div class="due">${p ? `Version ${esc(p.version)} · ${p.required ? 'Required to enroll' : 'Optional'}` : 'Families can\'t see this yet'}</div></div>
+      return `<div class="need"><div>${esc(p?.title ?? f.label)}<div class="due">${p ? `Version ${esc(p.version)} · ${f.key === RELEASE ? 'Signed first, before transcripts are requested' : p.required ? 'Required to enroll' : 'Optional'}` : f.key === RELEASE ? 'Not published. No transcript can be requested until it is.' : 'Families can\'t see this yet'}</div></div>
         <div class="need-actions">${p ? '<span class="badge ok">Published</span>' : '<span class="badge warn">Draft</span>'}<button class="btn small" data-cf="${f.key}">Edit</button></div></div>`;
     }).join('');
     $$('[data-cf]', list).forEach((b) => b.onclick = () => editForm(b.dataset.cf));
@@ -75,7 +75,7 @@ export function renderConsentForms(el) {
 }
 
 function editForm(key) {
-  const def = CONSENT_FORMS.find((f) => f.key === key);
+  const def = PORTAL_FORMS.find((f) => f.key === key);
   const p = forms[key];
   const d = document.createElement('dialog');
   d.className = 'form-dialog wide';
@@ -83,7 +83,7 @@ function editForm(key) {
     ${p ? '' : '<p class="badge warn" style="display:block;white-space:normal;padding:8px 10px">This is starter wording. Fill in anything in [brackets] and have your attorney review it before you publish.</p>'}
     <label class="field"><span>Title families see</span><input type="text" name="title" required value="${esc(p?.title ?? def.label)}"></label>
     <label class="field"><span>Wording</span><textarea name="body" required rows="12">${esc(p?.body ?? CONSENT_DRAFTS[key])}</textarea></label>
-    <label class="check"><input type="checkbox" name="required" ${(p?.required ?? def.required) ? 'checked' : ''}> Required to enroll (families can't decline)</label>
+    <label class="check ${key === RELEASE ? 'hidden' : ''}"><input type="checkbox" name="required" ${key === RELEASE || (p?.required ?? def.required) ? 'checked' : ''}> Required to enroll (families can't decline)</label>
     ${p ? '<label class="check"><input type="checkbox" name="resign"> If I changed the wording, ask families who already answered to sign again</label>' : ''}
     <div class="dialog-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">${p ? 'Save' : 'Publish'}</button></div></form>`;
   document.body.append(d);
