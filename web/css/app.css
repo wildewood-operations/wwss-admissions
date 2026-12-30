@@ -41,7 +41,7 @@ button { cursor: pointer; }
 .btn.primary:hover { background: var(--navy-2); }
 .btn.link { border: none; background: none; color: var(--navy-2); padding: 4px; text-decoration: underline; }
 .btn:disabled { opacity: .5; cursor: default; }
-input[type=text], input[type=email], input[type=date], input[type=datetime-local], input[type=tel], input[type=search], select, textarea {
+input[type=text], input[type=number], input[type=email], input[type=date], input[type=datetime-local], input[type=tel], input[type=search], select, textarea {
   border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 10px; width: 100%;
 }
 textarea { min-height: 70px; resize: vertical; }
@@ -88,6 +88,7 @@ table.board { width: 100%; border-collapse: collapse; background: var(--panel); 
 .badge.ok { background: color-mix(in srgb, var(--done) 18%, transparent); color: var(--done); }
 .badge.warn { background: color-mix(in srgb, var(--prog) 20%, transparent); color: #8a5a00; }
 [data-theme='dark'] .badge.warn { color: var(--prog); }
+[data-theme='dark'] .badge.ok { color: #6fc79d; }
 .badge.bad { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
 .dots { display: flex; gap: 6px; }
 .dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--none); background: transparent; padding: 0; position: relative; }
@@ -178,3 +179,39 @@ body.portal main { max-width: 680px; padding: 14px; }
 .form-dialog legend { font-size: 13px; font-weight: 600; padding: 0 4px; }
 .consent-text { white-space: pre-wrap; border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 10px 0; max-height: 40vh; overflow: auto; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+/* ---------- interview notes ---------- */
+.iv { max-width: 900px; margin: 0 auto; }
+.iv h2 { margin-bottom: 2px; }
+.iv a.btn { text-decoration: none; display: inline-block; }
+.iv a.btn.primary { color: #fff; }
+.iv-card { margin-bottom: 14px; }
+.iv-card h3 { margin-bottom: 2px; }
+.iv-card details { margin: 0 0 12px; }
+.iv-card summary { cursor: pointer; color: var(--navy-2); }
+.iv-card textarea { font-size: 16px; }
+.iv-qs { list-style: none; padding: 0; margin: 10px 0 12px; }
+.iv-qs li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 16px; }
+.iv-say { border-left: 3px solid var(--accent); padding-left: 10px; font-style: italic; }
+.badge.disc { background: color-mix(in srgb, var(--accent) 25%, transparent); color: inherit; }
+.iv-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.iv-pick label { position: relative; cursor: pointer; }
+.iv-pick input { position: absolute; opacity: 0; inset: 0; }
+.iv-pick span { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; font-size: 14px; }
+.iv-pick input:checked + span { background: var(--navy); border-color: var(--navy); color: #fff; }
+.iv-pick input:focus-visible + span { outline: 2px solid var(--navy-2); outline-offset: 2px; }
+.iv-bar { position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; box-shadow: 0 -4px 16px rgba(0,0,0,.08); }
+.iv-scroll { overflow-x: auto; }
+.iv-table td { vertical-align: top; min-width: 130px; }
+.iv-said { white-space: pre-wrap; border-left: 3px solid var(--navy-2); padding: 2px 0 2px 10px; margin: 4px 0 12px; max-height: 40vh; overflow-y: auto; }
+.iv-long { max-height: 220px; overflow-y: auto; min-width: 180px; }
+.field .iv-flag { color: var(--accent); font-weight: 600; }
+.iv-extra { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; border-top: 1px solid var(--line); padding: 8px 0; }
+.iv-extra select { flex: none; max-width: 45%; }
+.iv-ev { white-space: pre-wrap; margin-top: 4px; }
+.form-dialog { overflow-x: hidden; }
+.form-dialog fieldset { min-width: 0; }
+.form-dialog textarea { field-sizing: content; max-height: 40vh; overflow-x: hidden; }
+.ig-q { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 8px; align-items: start; margin-bottom: 10px; }
+.ig-q textarea { min-height: 48px; margin-bottom: 4px; }
+@media (max-width: 600px) { .ig-q { grid-template-columns: 1fr; } }

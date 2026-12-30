@@ -12,6 +12,7 @@ import { deriveApplicantFields, computeMissingItems } from './shared/completenes
 import { buildPortal } from './shared/portal.js';
 import { needsAttention } from './shared/attention.js';
 import { enrollmentChecklist, enrollmentIsOpen, latestConsent, consentStatus, RELEASE } from './shared/enrollment.js';
+import { interviewUpdates } from './shared/interview.js';
 import { recordsFrom, shouldRequestTranscript, transcriptYears } from './shared/records.js';
 import { fmtDate, isoDay, addDays, inQuietHours } from './shared/dates.js';
 import { BRAND, TEMPLATES, fill, bodyToHtml, bodyToText, wrapHtml } from './email/templates.js';
@@ -439,6 +440,27 @@ export const onEmailQueued = onDocumentWritten(
     if (after && ['queued', 'approved'].includes(after.status)) await sendQueued(event.data.after.ref);
   },
 );
+
+// ---------------------------------------------------------------- interview notes
+
+// Keeps the checklist in step with the notes. Interviewers can't edit the student's record themselves.
+export const onInterviewNoteWritten = onDocumentWritten('interviewNotes/{id}', async (event) => {
+  const before = event.data.before.data();
+  const after = event.data.after.data();
+  if (before?.status === after?.status) return; // autosaves of a draft
+  if (!before && after?.status === 'draft') return;
+  const { applicantId, interviewerEmail } = after ?? before;
+  const ref = db.doc(`applicants/${applicantId}`);
+  await db.runTransaction(async (tx) => {
+    const [a, notes] = await Promise.all([tx.get(ref), tx.get(db.collection('interviewNotes').where('applicantId', '==', applicantId))]);
+    if (!a.exists) return;
+    const { notesFrom, steps = {} } = interviewUpdates(a.data(), notes.docs.map((d) => d.data()));
+    const updates = notesFrom ? { 'interview.notesFrom': notesFrom } : {};
+    for (const [key, status] of Object.entries(steps)) updates[`phases.interview.steps.${key}`] = { status, at: Timestamp.now(), by: 'system' };
+    if (Object.keys(updates).length) tx.update(ref, { ...updates, updatedAt: FieldValue.serverTimestamp() });
+  });
+  if (after?.status === 'submitted') await logActivity(applicantId, 'interviewNotesSubmitted', {}, interviewerEmail);
+});
 
 // Picks up anything held back by quiet hours.
 export const sendHeldEmail = onSchedule(

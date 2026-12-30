@@ -9,6 +9,7 @@ import { renderEmail } from './staff-email.js';
 import { renderAdmin } from './staff-admin.js';
 import { renderInquiries } from './staff-inquiries.js';
 import { renderEnrollment, stopEnrollment } from './staff-enrollment.js';
+import { renderInterviews, stopInterviews } from './staff-interviews.js';
 import { stopConsentForms } from './staff-admin-enrollment.js';
 import { startIdleTimer } from './idle.js';
 
@@ -23,7 +24,7 @@ export const state = {
 };
 
 const root = $('#app');
-const VIEWS = { board: renderBoard, inquiries: renderInquiries, new: renderIntake, attention: renderAttention, email: renderEmail, enrollment: renderEnrollment, admin: renderAdmin };
+const VIEWS = { board: renderBoard, inquiries: renderInquiries, new: renderIntake, attention: renderAttention, email: renderEmail, enrollment: renderEnrollment, interviews: renderInterviews, admin: renderAdmin };
 
 // Someone who only handles health records sees the Enrollment page and nothing else.
 const healthOnly = () => state.roles.length > 0 && state.roles.every((r) => r === 'healthStaff');
@@ -36,6 +37,7 @@ function route() {
   if (!allowed) view = healthOnly() ? 'enrollment' : 'board';
   if (view !== 'enrollment') stopEnrollment();
   if (view !== 'admin') stopConsentForms();
+  if (view !== 'interviews') stopInterviews();
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === view));
   (VIEWS[view] || renderBoard)(root);
 }
@@ -110,6 +112,7 @@ watchAuth((user) => {
   state.listeners.forEach((u) => u());
   stopEnrollment();
   stopConsentForms();
+  stopInterviews();
   $('#topbar').classList.add('hidden');
   $('#chips').classList.add('hidden');
   renderSignIn(root, {

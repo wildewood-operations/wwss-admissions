@@ -35,6 +35,9 @@ const ACTIVITY = {
   enrolled: 'Marked as enrolled',
   round2Requested: 'Sent the family their next steps',
   transcriptRequested: 'Asked the school for the transcript',
+  interviewNotesSubmitted: 'Submitted interview notes',
+  interviewRecordSaved: 'Added answers from Google Meet',
+  interviewNotesReopened: 'Sent interview notes back for changes',
   recordsUpdated: 'Updated the records details',
 };
 

@@ -22,4 +22,13 @@ export const EMULATOR_CONFIG = {
   appId: 'demo-app',
 };
 
+// "Choose From Google Drive" on the interview form. Both values are public by design:
+// Google only accepts them from the live site's address. Never put a client secret here.
+// Setup steps are in the README. The button stays hidden until both are filled in.
+export const DRIVE_CONFIG = {
+  clientId: '109621984029-uv932u54mb4m8ee8fgkdml0fj95g7pel.apps.googleusercontent.com',
+  apiKey: 'AIzaSyCoBnZf-GU5v8Q_od_64TeqR124h4uX_0M',
+  projectNumber: PROD_CONFIG.messagingSenderId,
+};
+
 export const FUNCTIONS_REGION = 'us-east1';

@@ -13,3 +13,6 @@ emulator-data/
 web/js/shared/
 .emulator-tmp/
 firebase-export-*/
+
+# Interview questions stay out of this public repo (they live in the database)
+private/

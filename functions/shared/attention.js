@@ -59,6 +59,16 @@ export function needsAttention(applicants, pendingUploads, settings = {}, now = 
       });
     }
 
+    // A day's grace after the interview, while memories are fresh.
+    const heldAt = a.interview?.confirmedAt?.toMillis?.();
+    const waiting = (a.interview?.interviewerEmails ?? []).filter((e) => !(a.interview?.notesFrom ?? []).includes(e));
+    if (heldAt && now.getTime() - heldAt > 864e5 && waiting.length && !isDone(a, 'interview', 'notes')) {
+      items.push({
+        applicantId: a.id, kind: 'interviewNotesMissing', severity: 'medium', sortKey: 45,
+        label: `${name(a)}: interview notes still needed from ${waiting.length === 1 ? '1 interviewer' : `${waiting.length} interviewers`}`,
+      });
+    }
+
     if (a.nextActionDue && daysUntil(a.nextActionDue, now) <= 0) {
       items.push({
         applicantId: a.id, kind: 'nextActionDue', severity: 'low', sortKey: 60,

@@ -98,8 +98,8 @@ await family('fam-bennett', [{ name: 'Robin Bennett', email: 'robin.bennett@exam
 await applicant('app-bennett', {
   familyId: 'fam-bennett', firstName: 'Sky', lastName: 'Bennett', gradeApplyingFor: 10, cohort: '9-10', currentSchool: 'Homeschool',
   recordsFrom: 'family', birthday: '2011-07-02', receivedAt: ts('2026-12-08T12:00:00-05:00'),
-  phases: { application: { steps: { received: step(), logged: step(), times: step(), ...sections() } } },
-  interview: { preferredTimes: times, confirmedAt: null, interviewerEmails: [], status: 'pending' },
+  phases: { application: { steps: { received: step(), logged: step(), times: step(), ...sections() } }, interview: { steps: { confirmed: step() } } },
+  interview: { preferredTimes: times, confirmedAt: times[1], interviewerEmails: ['tara@example.org', 'josh@example.org'], status: 'confirmed' },
 });
 await signed('app-bennett', 'fam-bennett', 'Robin Bennett', 'robin.bennett@example.com');
 
@@ -111,10 +111,19 @@ await applicant('app-lindqvist', {
     inquiry: { steps: { received: step(), infoSent: step() } },
     application: { steps: { received: step(), logged: step(), times: step(), ...sections() } },
     round2: { steps: { transcripts: step() } },
-    interview: { steps: { confirmed: step(), reminder: step(), completed: step(), notes: step('inProgress') } },
+    interview: { steps: { confirmed: step(), reminder: step(), completed: step() } },
   },
   interview: { preferredTimes: times, confirmedAt: times[0], interviewerEmails: ['tara@example.org', 'josh@example.org'], status: 'completed' },
 });
+
+// Two interviews still to write up. The real questions are private, so a fresh copy
+// of this repo gets placeholders.
+for (const id of ['app-lindqvist', 'app-bennett']) {
+  await db.doc(`interviewRecords/${id}`).delete();
+  for (const d of (await db.collection('interviewNotes').where('applicantId', '==', id).get()).docs) await d.ref.delete();
+}
+const { seedInterviewGuide } = await import('./interview-guide.js');
+await seedInterviewGuide(db, Timestamp);
 
 await signed('app-lindqvist', 'fam-lindqvist', 'Casey Lindqvist', 'casey.lindqvist@example.com');
 

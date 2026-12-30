@@ -297,7 +297,8 @@ function detailHtml(a) {
           <div class="small" style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
             Other time: <input type="datetime-local" id="d-int-other" style="width:auto"><button class="btn small" id="d-int-confirm-other">Confirm</button>
             ${a.interview?.confirmedAt ? '<button class="btn link small" id="d-int-clear">Clear confirmed time</button>' : ''}</div>`
-        : `<p class="small muted">Family's preferred times: ${prefs.length ? prefs.map((t) => esc(fmtDateTime(t))).join(' · ') : 'none given'}</p>`}</section>
+        : `<p class="small muted">Family's preferred times: ${prefs.length ? prefs.map((t) => esc(fmtDateTime(t))).join(' · ') : 'none given'}</p>`}
+        ${a.interview?.confirmedAt ? `<a class="btn small" href="#interviews/${esc(a.id)}" style="display:inline-block;margin-top:8px;text-decoration:none">Interview Notes</a>` : ''}</section>
       ${ed ? `<section><h3>Next Action</h3>
         <div class="row"><input type="text" id="d-next" value="${esc(a.nextAction ?? '')}" placeholder="e.g. Call about missing transcript">
         <input type="date" id="d-nextdue" value="${esc(a.nextActionDue ?? '')}" style="flex:0 0 160px"></div>

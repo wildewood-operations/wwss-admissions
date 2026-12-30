@@ -3,6 +3,7 @@ import { doc, setDoc, updateDoc, Timestamp, serverTimestamp } from 'firebase/fir
 import { db } from './fb.js';
 import { $, $$, esc, toast } from './dom.js';
 import { state, rerender } from './staff.js';
+import { renderInterviewGuide } from './staff-interview-guide.js';
 import { renderLock, renderConsentForms } from './staff-admin-enrollment.js';
 
 const ROLES = {
@@ -51,6 +52,7 @@ export function renderAdmin(root) {
     </div>
     <div class="panel" id="lock-panel" style="margin-bottom:16px"></div>
     <div class="panel" id="consent-panel" style="margin-bottom:16px"></div>
+    <div class="panel" id="guide-panel" style="margin-bottom:16px"></div>
     <div class="panel">
       <h3>Staff and Committee Members</h3>
       <p class="small muted">Access is granted here by role, never by email domain. Board members are "external": set an access end date (after decision release).</p>
@@ -74,6 +76,7 @@ export function renderAdmin(root) {
 
   renderLock($('#lock-panel'));
   renderConsentForms($('#consent-panel'));
+  renderInterviewGuide($('#guide-panel'));
 
   $('#cycle').addEventListener('submit', async (e) => {
     e.preventDefault();

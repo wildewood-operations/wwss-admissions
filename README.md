@@ -72,6 +72,7 @@ This runs on its own separate emulators and temp folder, so it never touches the
 - **2-step verification** needs Firebase Authentication upgraded to Identity Platform (free tier is fine). Use TOTP (an authenticator app) to avoid SMS charges.
 
 - **Records release and transcripts** (decided Dec 29, 2026; logic in `functions/shared/records.js`). The release is the first thing a parent does. Once it's signed, the server emails the address in `schoolEmail` for grade 8 and every high school year so far. The server re-checks the signature every time; no request can go out without one. Families can't upload transcripts unless the admin sets `recordsFrom: 'family'` (homeschool). Only the admin can change either field. **The release must be published in Admin before the first family gets an invite.**
+- **Interview notes** (logic in `functions/shared/interview.js`). Six scored habits from the Core of Learning, 1 to 4; DiSC is recorded but never scored. Drafts are private to their author, submitted notes are final unless the admin sends them back, and an interviewer can't open another interviewer's notes until their own are in. **The questions are never in this repo**, because the repo and site are public: they live in `/interviewGuide` and are edited in Admin. **Google Meet answers** (`functions/shared/meet-notes.js`, `web/js/meet-file.js`): the browser reads a Meet transcript, finds each question and copies the family's words under that habit into `/interviewRecords/{applicantId}`. No AI service is used, the file is never uploaded, someone reviews it before saving, and it never fills in a score. A local draft can sit in `private/interview-guide.json` (git-ignored).
 - **Logging applications** is admin only (Shay). Admissions communications can edit an applicant once it's logged, but not create one.
 
 ## Email
@@ -112,7 +113,8 @@ Quiet hours (8 pm to 7 am Eastern) hold family email. A scheduled job sends it i
 8. **Backups:** turn on Firestore point-in-time recovery (Firestore > Disaster recovery). It keeps a rolling 7 days and costs pennies at this size.
 9. **2-step verification:** in Authentication > Settings, upgrade to Identity Platform (free under 50,000 monthly users) and enable multi-factor with **TOTP** (Google Authenticator or any authenticator app). Don't enable SMS: it's charged per text, and TOTP is free.
 10. **Sign in with Google:** in Authentication > Sign-in method, enable **Google** (free). Under Authentication > Settings > Authorized domains, add the live site's domain (e.g. `wildewood-operations.github.io`). Anyone can then use the Google button, but they only get in if their email is on the staff list (Admin) or is a guardian email on an application. Email links keep working for everyone else.
-11. GitHub: Settings > Pages > Source: **GitHub Actions**. Pushing to `main` tests and deploys `web/`.
+11. **Choose From Google Drive** (interview form, free). In Google Cloud console, project `wwss-admissions`: (a) enable the **Google Picker API** and **Google Drive API**; (b) Google Auth Platform > Data Access: add the `drive.file` scope, and nothing wider; (c) Clients: create a **Web application** client with the live site's address as an authorized JavaScript origin; (d) Credentials: create an API key limited to the Google Picker API and to the websites `https://wildewood-operations.github.io/*` and `https://docs.google.com/*`. Put the client ID and key in `DRIVE_CONFIG` in `web/js/config.js`. Never commit the client secret (it isn't used). When the custom domain goes live, add it in (c) and (d).
+12. GitHub: Settings > Pages > Source: **GitHub Actions**. Pushing to `main` tests and deploys `web/`.
 
 ## End of cycle (this portal is temporary, Jan to May 2027)
 
@@ -128,7 +130,7 @@ Change the dates on `settings/cycle` (`cycle`, `appDeadline`, `round2Deadline`, 
 ## What's next (spec section 12)
 
 - Phase 2 (Jan 15): aid interest question and uploads in the portal, Shay's aid document check view, aid emails
-- Phase 3 (Jan 30): interview scheduling, .ics invites, reminders, notes form
+- Phase 3 (Jan 30): .ics invites, interview reminders (scheduling and the notes form are built)
 - Phase 4 (Feb 20): committee accounts and guidelines, voting UI (three votes; the Head of School breaks ties), veto (24 hours, `vetoWindowHours`), aid committee view (the lock button is built). The rules for these are already in place and tested.
 - Phase 5 (Mar 5): decision letters and the scheduled Mar 10 release
 - Phase 6 (Mar 10): enrollment (checklist, health records and consents are built; the welcome steps and Canopy hand-off are left)

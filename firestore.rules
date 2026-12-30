@@ -361,12 +361,71 @@ service cloud.firestore {
       allow update, delete: if isAdmin() || (isComms() && resource.data.authorEmail == email());
     }
 
+    function interviews(aid) {
+      return hasRole('interviewer') && email() in applicantData(aid).get('interview', {}).get('interviewerEmails', []);
+    }
+    function myNoteIsIn(aid) {
+      let mine = /databases/$(database)/documents/interviewNotes/$(aid + '_' + email());
+      return exists(mine) && get(mine).data.status == 'submitted';
+    }
+
+    // What the family said, taken from the Google Meet notes. One per student and
+    // shared by the interviewers: it holds no scores or opinions. An interviewer
+    // can't change it once their own notes are in, because it's what they scored.
+    match /interviewRecords/{aid} {
+      function validRecord() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['applicantId', 'answers', 'familyAgreed', 'guideVersion', 'savedBy', 'savedAt'])
+          && d.applicantId == aid
+          && d.answers is map && d.answers.keys().hasOnly(['showUp', 'seekTruth', 'seekProgress', 'buildTeam', 'workWithTeam', 'seekClarity'])
+          && d.familyAgreed == true
+          && d.savedBy == email() && d.savedAt == request.time;
+      }
+      allow read: if hasAnyRole(['admin', 'admissionsComms', 'headOfSchool']) || interviews(aid)
+        || (hasRole('reviewCommittee') && applicantData(aid).get('fileComplete', false) == true
+            && !(email() in applicantData(aid).get('conflictEmails', [])));
+      allow create: if validRecord() && !locked() && (isAdmin() || interviews(aid));
+      allow update: if validRecord() && !locked() && (isAdmin() || (interviews(aid) && !myNoteIsIn(aid)));
+      allow delete: if false;
+    }
+
+    // One note per interviewer per student: {applicantId}_{interviewer email}.
+    // A draft is private to its author. Submitted notes are final (the admin can
+    // send one back), and an interviewer can't open anyone else's note until
+    // their own is in, so the two scores stay independent.
     match /interviewNotes/{id} {
-      allow read: if hasAnyRole(['admin', 'admissionsComms', 'headOfSchool'])
-        || (hasRole('interviewer') && resource.data.interviewerEmail == email())
-        || (hasRole('reviewCommittee') && applicantData(resource.data.applicantId).get('fileComplete', false) == true);
-      allow create, update: if hasRole('interviewer') && request.resource.data.interviewerEmail == email();
-      allow delete: if isAdmin();
+      function validNote() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['applicantId', 'interviewerEmail', 'status', 'guideVersion', 'scores', 'evidence', 'style', 'styleNotes',
+              'overall', 'referenceAsked', 'referenceContact', 'iepExplained', 'updatedAt', 'submittedAt'])
+          && id == d.applicantId + '_' + email()
+          && d.interviewerEmail == email()
+          && d.status in ['draft', 'submitted']
+          && d.scores is map && d.evidence is map
+          && d.updatedAt == request.time
+          && (d.status == 'draft' || d.submittedAt == request.time);
+      }
+      allow read: if (hasRole('interviewer') && resource.data.interviewerEmail == email())
+        || (resource.data.status == 'submitted'
+            && (hasAnyRole(['admin', 'admissionsComms', 'headOfSchool'])
+                || (hasRole('reviewCommittee')
+                    && applicantData(resource.data.applicantId).get('fileComplete', false) == true
+                    && !(email() in applicantData(resource.data.applicantId).get('conflictEmails', []))))
+            && (!interviews(resource.data.applicantId) || myNoteIsIn(resource.data.applicantId)));
+      allow create: if validNote() && interviews(request.resource.data.applicantId) && !locked();
+      allow update: if (validNote() && interviews(request.resource.data.applicantId) && !locked()
+            && resource.data.interviewerEmail == email() && resource.data.status == 'draft')
+        || (isAdmin() && !locked() && resource.data.status == 'submitted' && request.resource.data.status == 'draft'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']));
+      allow delete: if false;
+    }
+
+    // Interview questions. Never readable by families: they would be a study guide.
+    match /interviewGuide/{version} {
+      allow read: if hasAnyRole(['admin', 'admissionsComms', 'interviewer', 'headOfSchool', 'reviewCommittee']);
+      allow create: if isAdmin();
+      allow update: if isAdmin() && version == 'current';
+      allow delete: if false;
     }
 
     match /reviews/{id} {
